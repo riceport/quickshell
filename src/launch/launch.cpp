@@ -324,6 +324,7 @@ int launch(const LaunchArgs& args, char** argv) {
 		QIcon::setFallbackSearchPaths(fallbackPaths);
 	}
 
+	QGuiApplication::setDesktopFileName(appId);
 	QGuiApplication::setDesktopSettingsAware(pragmas.desktopSettingsAware);
 
 	QGuiApplication* app = nullptr;
@@ -341,8 +342,6 @@ int launch(const LaunchArgs& args, char** argv) {
 	qCDebug(logStartup) << "Created the application in" << appMs << "ms, logging in" << timer.restart() << "ms";
 
 	RootWrapper::prefetch(args.configPath);
-
-	QGuiApplication::setDesktopFileName(appId);
 
 	if (args.debugPort != -1) {
 		QQmlDebuggingEnabler::enableDebugging(true);

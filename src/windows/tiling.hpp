@@ -38,6 +38,9 @@ public:
 
 	static TilingManager* instance();
 	static TilingManager* active();
+	// The work area changed in a way Qt doesn't report (a shell appbar
+	// reserving its space): every layout is placed again.
+	void workAreaChanged() { this->markAll(); }
 
 	[[nodiscard]] bool enabled() const { return this->mEnabled; }
 	void setEnabled(bool enabled);

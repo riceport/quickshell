@@ -56,6 +56,7 @@ private:
 		bool pop = false;
 		std::chrono::steady_clock::time_point start;
 		bool waiting = true;
+		bool painted = false;
 		bool done = false;
 		int depth = 0;
 		double progress = 0;
@@ -91,6 +92,7 @@ private:
 	QList<Entry> entries;
 	QList<Entry> lingering;
 	QHash<HWND, HTHUMBNAIL> scene;
+	QHash<HWND, QRect> sceneTarget;
 	int landingLive = 0;
 	QList<Entry> handoff;
 	mutable std::mutex mutex;

@@ -27,6 +27,7 @@ constexpr double CURVE_Y2 = 1.0;
 constexpr auto* COVER_CLASS = L"QuickshellWindowMotion";
 constexpr COLORREF COVER_KEY = RGB(255, 0, 255);
 constexpr double TAKEOFF_TIMEOUT_MS = 0;
+constexpr double FIRST_FRAME_MS = 300;
 constexpr int REPAINT_SETTLE_MS = 33;
 constexpr int LINGER_MS = 400;
 constexpr int LAND_HANDOFF_MS = 20;
@@ -43,7 +44,7 @@ bool paintsOnlyOnScreen(HWND hwnd) {
 	return wcsncmp(cls, L"Chrome_WidgetWin_", 17) == 0;
 }
 
-HWND snapshotOf(const QRect& frame) {
+HWND snapshotOf(const QRect& frame, HWND window = nullptr) {
 	auto width = frame.width();
 	auto height = frame.height();
 	if (width <= 0 || height <= 0) return nullptr;
@@ -84,7 +85,17 @@ HWND snapshotOf(const QRect& frame) {
 	auto* bitmap = CreateDIBSection(screen, &info, DIB_RGB_COLORS, &raw, nullptr, 0);
 	auto* dc = CreateCompatibleDC(screen);
 	auto* old = SelectObject(dc, bitmap);
-	BitBlt(dc, 0, 0, width, height, screen, frame.x(), frame.y(), SRCCOPY);
+	if (window == nullptr || !PrintWindow(window, dc, PW_RENDERFULLCONTENT)) {
+		if (window != nullptr) {
+			SelectObject(dc, old);
+			DeleteDC(dc);
+			DeleteObject(bitmap);
+			ReleaseDC(nullptr, screen);
+			DestroyWindow(host);
+			return nullptr;
+		}
+		BitBlt(dc, 0, 0, width, height, screen, frame.x(), frame.y(), SRCCOPY);
+	}
 	GdiFlush();
 	auto* bits = static_cast<quint32*>(raw);
 	for (qsizetype i = 0; i < static_cast<qsizetype>(width) * height; i++)
@@ -118,6 +129,69 @@ double ease(double x) {
 		else hi = mid;
 	}
 	return bezierAt(CURVE_Y1, CURVE_Y2, (lo + hi) / 2);
+}
+
+bool hasPainted(HWND hwnd) {
+	RECT raw {};
+	if (!GetWindowRect(hwnd, &raw)) return true;
+	RECT bounds {};
+	if (FAILED(DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &bounds, sizeof(bounds)))) bounds = raw;
+	auto width = static_cast<int>(raw.right - raw.left);
+	auto height = static_cast<int>(raw.bottom - raw.top);
+	auto left = static_cast<int>(bounds.left - raw.left) + 8;
+	auto top = static_cast<int>(bounds.top - raw.top) + 8;
+	auto right = static_cast<int>(bounds.right - raw.left) - 8;
+	auto bottom = static_cast<int>(bounds.bottom - raw.top) - 8;
+	if (width <= 0 || height <= 0 || right <= left || bottom <= top) return true;
+
+	BITMAPINFO info {};
+	info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+	info.bmiHeader.biWidth = width;
+	info.bmiHeader.biHeight = -height;
+	info.bmiHeader.biPlanes = 1;
+	info.bmiHeader.biBitCount = 32;
+	info.bmiHeader.biCompression = BI_RGB;
+	void* bits = nullptr;
+	auto* screen = GetDC(nullptr);
+	auto* dc = CreateCompatibleDC(screen);
+	auto* bitmap = CreateDIBSection(screen, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+	ReleaseDC(nullptr, screen);
+	if (dc == nullptr || bitmap == nullptr || bits == nullptr) {
+		if (bitmap != nullptr) DeleteObject(bitmap);
+		if (dc != nullptr) DeleteDC(dc);
+		return true;
+	}
+	auto* old = SelectObject(dc, bitmap);
+	auto painted = true;
+	if (PrintWindow(hwnd, dc, PW_RENDERFULLCONTENT)) {
+		GdiFlush();
+		const auto* pixels = static_cast<const quint32*>(bits);
+		auto first = pixels[(top * width) + left];
+		auto differs = [first](quint32 pixel) {
+			for (auto shift = 0; shift < 24; shift += 8) {
+				auto a = static_cast<int>((first >> shift) & 0xff);
+				auto b = static_cast<int>((pixel >> shift) & 0xff);
+				if (std::abs(a - b) > 6) return true;
+			}
+			return false;
+		};
+		constexpr int STEPS = 24;
+		painted = false;
+		for (auto y = 0; y < STEPS && !painted; y++) {
+			auto py = top + ((bottom - top - 1) * y / (STEPS - 1));
+			for (auto x = 0; x < STEPS; x++) {
+				auto px = left + ((right - left - 1) * x / (STEPS - 1));
+				if (differs(pixels[(py * width) + px])) {
+					painted = true;
+					break;
+				}
+			}
+		}
+	}
+	SelectObject(dc, old);
+	DeleteObject(bitmap);
+	DeleteDC(dc);
+	return painted;
 }
 
 constexpr int CLOSE_GIVE_BACK_MS = 1500;
@@ -382,6 +456,11 @@ bool WindowMotion::placeSceneThumbnail(HWND hwnd, HTHUMBNAIL thumbnail) {
 	RECT bounds {};
 	if (FAILED(DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &bounds, sizeof(bounds)))) bounds = raw;
 	auto rect = QRect(QPoint(bounds.left, bounds.top), QPoint(bounds.right - 1, bounds.bottom - 1));
+	auto target = this->sceneTarget.find(hwnd);
+	if (target != this->sceneTarget.end()) {
+		if (*target == rect) this->sceneTarget.erase(target);
+		else rect = *target;
+	}
 	if (rect.isEmpty() || !rect.intersects(this->coverRect.adjusted(0, -1, 0, 0))) return false;
 	auto dest = rect.translated(-this->coverRect.topLeft());
 	DWM_THUMBNAIL_PROPERTIES props {};
@@ -457,6 +536,8 @@ void WindowMotion::restack() {
 	}
 	for (auto* thumbnail: old) DwmUnregisterThumbnail(thumbnail);
 	this->scene = scene;
+	for (auto it = this->sceneTarget.begin(); it != this->sceneTarget.end();)
+		it = scene.contains(it.key()) ? std::next(it) : this->sceneTarget.erase(it);
 }
 
 HWND WindowMotion::sharedShot() {
@@ -509,13 +590,24 @@ bool WindowMotion::begin(
 	HWND hold = nullptr;
 	QPoint holdOffset;
 	if (!pop && snapshot == nullptr && from.size() != to.size()) {
-		hold = this->sharedShot();
-		holdOffset = from.topLeft() - this->shotRect.topLeft();
+		RECT raw {};
+		RECT bounds {};
+		if (onScreen && GetWindowRect(hwnd, &raw)
+		    && SUCCEEDED(DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &bounds, sizeof(bounds))))
+		{
+			hold = snapshotOf(QRect(raw.left, raw.top, raw.right - raw.left, raw.bottom - raw.top), hwnd);
+			holdOffset = QPoint(bounds.left - raw.left, bounds.top - raw.top);
+		}
+		if (hold == nullptr) {
+			hold = this->sharedShot();
+			holdOffset = from.topLeft() - this->shotRect.topLeft();
+		}
 	}
 	HTHUMBNAIL thumbnail = nullptr;
 	if (onScreen && snapshot == nullptr) {
 		auto lock = std::lock_guard(this->mutex);
 		thumbnail = this->scene.take(hwnd);
+		this->sceneTarget.remove(hwnd);
 		if (thumbnail == nullptr) {
 			auto pending = std::ranges::find_if(this->handoff, [hwnd](const Entry& e) { return e.hwnd == hwnd; });
 			if (pending != this->handoff.end()) {
@@ -624,6 +716,18 @@ void WindowMotion::run() {
 		                < period * 0.75);
 		last = std::chrono::steady_clock::now();
 
+		QList<HWND> unpainted;
+		{
+			auto lock = std::lock_guard(this->mutex);
+			for (const auto& entry: this->entries) {
+				if (!entry.done && entry.waiting && entry.pop && !entry.painted) unpainted.append(entry.hwnd);
+			}
+		}
+		QList<HWND> painted;
+		for (auto* hwnd: unpainted) {
+			if (hasPainted(hwnd)) painted.append(hwnd);
+		}
+
 		auto finished = false;
 		{
 			auto lock = std::lock_guard(this->mutex);
@@ -642,13 +746,35 @@ void WindowMotion::run() {
 				auto waited = std::chrono::duration<double, std::milli>(last - entry.start).count();
 				if (!left && waited < TAKEOFF_TIMEOUT_MS) holding = true;
 			}
+			auto awaitingPaint = false;
+			auto longestWait = 0.0;
+			for (const auto& entry: this->entries) {
+				if (!entry.done && entry.waiting) {
+					longestWait = std::max(longestWait, std::chrono::duration<double, std::milli>(last - entry.start).count());
+				}
+			}
+			for (auto& entry: this->entries) {
+				if (entry.done || !entry.waiting || !entry.pop || entry.painted) continue;
+				auto waited = std::chrono::duration<double, std::milli>(last - entry.start).count();
+				if (painted.contains(entry.hwnd)) {
+					entry.painted = true;
+					qCWarning(logMotion).noquote() << "[motion] painted" << entry.hwnd << "after" << waited << "ms";
+				} else if (waited < FIRST_FRAME_MS) {
+					if (longestWait < FIRST_FRAME_MS) awaitingPaint = true;
+				} else {
+					entry.painted = true;
+					qCWarning(logMotion).noquote() << "[motion] gave up waiting for paint" << entry.hwnd;
+				}
+			}
 			for (auto& entry: this->entries) {
 				if (entry.done) continue;
 				if (entry.waiting) {
-					if (holding) continue;
+					if (holding || awaitingPaint) continue;
+					if (entry.pop && !entry.painted) continue;
 					entry.waiting = false;
 					qCWarning(logMotion).noquote() << "[motion] set off" << entry.hwnd;
 					entry.start = last + std::chrono::milliseconds(REPAINT_SETTLE_MS);
+					entry.holdStart = entry.start;
 				}
 				auto elapsed = std::chrono::duration<double, std::milli>(last - entry.start).count();
 				auto progress = std::clamp(elapsed / MOVE_MS, 0.0, 1.0);
@@ -662,7 +788,7 @@ void WindowMotion::run() {
 		{
 			auto lock = std::lock_guard(this->mutex);
 			for (auto it = this->scene.constBegin(); it != this->scene.constEnd(); ++it) {
-				if (isOwnProcessWindow(it.key())) this->placeSceneThumbnail(it.key(), it.value());
+				this->placeSceneThumbnail(it.key(), it.value());
 			}
 		}
 		if (finished && !this->donePending.exchange(true)) {
@@ -712,6 +838,7 @@ void WindowMotion::onFrameDone() {
 					this->handoff.erase(pending);
 					if (entry.snapshot == nullptr && !this->scene.contains(entry.hwnd)) {
 						this->scene.insert(entry.hwnd, entry.thumbnail);
+						this->sceneTarget.insert(entry.hwnd, entry.to);
 						releaseHold(entry);
 					} else {
 						done.append(entry);
@@ -775,6 +902,7 @@ void WindowMotion::closeCover() {
 	}
 	for (auto* thumbnail: std::as_const(this->scene)) DwmUnregisterThumbnail(thumbnail);
 	this->scene.clear();
+	this->sceneTarget.clear();
 	if (this->cover != nullptr) {
 		DestroyWindow(this->cover);
 		this->cover = nullptr;

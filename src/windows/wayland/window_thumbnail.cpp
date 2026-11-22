@@ -18,6 +18,45 @@ namespace {
 QS_LOGGING_CATEGORY(logThumbnail, "quickshell.windows.thumbnail", QtWarningMsg);
 
 LONG rounded(qreal value) { return static_cast<LONG>(std::lround(value)); }
+
+constexpr auto* HOST_CLASS = L"QuickshellThumbnailHost";
+
+LRESULT CALLBACK hostProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
+	switch (msg) {
+	case WM_NCHITTEST: return HTTRANSPARENT;
+	case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
+	case WM_ERASEBKGND: return 1;
+	case WM_PAINT: ValidateRect(hwnd, nullptr); return 0;
+	default: return DefWindowProcW(hwnd, msg, wparam, lparam);
+	}
+}
+
+HWND createHost(HWND owner) {
+	static auto registered = false; // NOLINT
+	auto* instance = GetModuleHandleW(nullptr);
+	if (!registered) {
+		WNDCLASSEXW cls {};
+		cls.cbSize = sizeof(cls);
+		cls.lpfnWndProc = &hostProc;
+		cls.hInstance = instance;
+		cls.lpszClassName = HOST_CLASS;
+		registered = RegisterClassExW(&cls) != 0;
+	}
+	return CreateWindowExW(
+	    WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+	    HOST_CLASS,
+	    L"",
+	    WS_POPUP,
+	    0,
+	    0,
+	    0,
+	    0,
+	    owner,
+	    nullptr,
+	    instance,
+	    nullptr
+	);
+}
 } // namespace
 
 WindowThumbnail::WindowThumbnail(QQuickItem* parent): QQuickItem(parent) {}
@@ -77,8 +116,9 @@ void WindowThumbnail::refresh() {
 	this->unregister();
 
 	if (destination != nullptr && source != nullptr) {
+		this->mHost = createHost(destination);
 		HTHUMBNAIL thumbnail = nullptr;
-		auto result = DwmRegisterThumbnail(destination, source, &thumbnail);
+		auto result = this->mHost == nullptr ? E_FAIL : DwmRegisterThumbnail(this->mHost, source, &thumbnail);
 		if (FAILED(result)) {
 			qCWarning(logThumbnail) << "Couldn't register a thumbnail of" << source << "result" << Qt::hex << result;
 		} else {
@@ -87,6 +127,19 @@ void WindowThumbnail::refresh() {
 			this->mSource = source;
 			this->mFrameConnection =
 			    QObject::connect(window, &QQuickWindow::afterAnimating, this, &WindowThumbnail::sync);
+			this->mPlaceConnection = QObject::connect(
+			    window,
+			    &QQuickWindow::beforeSynchronizing,
+			    this,
+			    &WindowThumbnail::place,
+			    Qt::DirectConnection
+			);
+
+			DWM_THUMBNAIL_PROPERTIES hidden {};
+			hidden.dwFlags = DWM_TNP_VISIBLE;
+			hidden.fVisible = FALSE;
+			DwmUpdateThumbnailProperties(thumbnail, &hidden);
+			this->mApplied = hidden;
 		}
 	}
 
@@ -102,11 +155,16 @@ void WindowThumbnail::refresh() {
 
 void WindowThumbnail::unregister() {
 	if (this->mFrameConnection) QObject::disconnect(this->mFrameConnection);
+	if (this->mPlaceConnection) QObject::disconnect(this->mPlaceConnection);
 	if (this->mThumbnail != nullptr) DwmUnregisterThumbnail(this->mThumbnail);
+	if (this->mHost != nullptr) DestroyWindow(this->mHost);
+	this->mHost = nullptr;
+	this->mHostRounded = -1;
 	this->mThumbnail = nullptr;
 	this->mDestination = nullptr;
 	this->mSource = nullptr;
 	this->mApplied = {};
+	this->mSourcePixels = {};
 }
 
 void WindowThumbnail::sync() {
@@ -121,7 +179,15 @@ void WindowThumbnail::sync() {
 		this->setSourceSize(QSize());
 		return;
 	}
+	this->mSourcePixels = source;
 	this->setSourceSize(QSize(static_cast<int>(source.cx), static_cast<int>(source.cy)));
+}
+
+void WindowThumbnail::place() {
+	if (this->mThumbnail == nullptr) return;
+	auto* window = this->window();
+	if (window == nullptr) return;
+	auto source = this->mSourcePixels;
 
 	qreal opacity = 1;
 	for (const QQuickItem* item = this; item != nullptr; item = item->parentItem()) {
@@ -130,6 +196,9 @@ void WindowThumbnail::sync() {
 
 	auto rect = this->mapRectToScene(QRectF(0, 0, this->width(), this->height()));
 	auto shown = rect.intersected(QRectF(0, 0, window->width(), window->height()));
+	for (const QQuickItem* item = this->parentItem(); item != nullptr; item = item->parentItem()) {
+		if (item->clip()) shown = shown.intersected(item->mapRectToScene(item->boundingRect()));
+	}
 	auto visible = this->isVisible() && window->isVisible() && !shown.isEmpty() && opacity > 0
 	            && source.cx > 0 && source.cy > 0;
 
@@ -140,14 +209,23 @@ void WindowThumbnail::sync() {
 	props.fSourceClientAreaOnly = FALSE;
 	props.opacity = static_cast<BYTE>(std::lround(qBound(0.0, opacity, 1.0) * 255));
 
+	auto dpr = window->devicePixelRatio();
+	auto host = QRect();
 	if (visible) {
-		auto dpr = window->devicePixelRatio();
-		props.rcDestination = {
-		    rounded(shown.left() * dpr),
-		    rounded(shown.top() * dpr),
-		    rounded(shown.right() * dpr),
-		    rounded(shown.bottom() * dpr),
-		};
+		POINT origin {rounded(shown.left() * dpr), rounded(shown.top() * dpr)};
+		ClientToScreen(this->mDestination, &origin);
+		host = QRect(
+		    origin.x,
+		    origin.y,
+		    rounded(shown.right() * dpr) - rounded(shown.left() * dpr),
+		    rounded(shown.bottom() * dpr) - rounded(shown.top() * dpr)
+		);
+		visible = host.width() > 0 && host.height() > 0;
+		props.fVisible = visible ? TRUE : FALSE;
+	}
+
+	if (visible) {
+		props.rcDestination = {0, 0, host.width(), host.height()};
 
 		auto sx = static_cast<qreal>(source.cx) / rect.width();
 		auto sy = static_cast<qreal>(source.cy) / rect.height();
@@ -159,13 +237,59 @@ void WindowThumbnail::sync() {
 		};
 	}
 
+	if (visible) {
+		SetWindowPos(
+		    this->mHost,
+		    HWND_TOPMOST,
+		    host.x(),
+		    host.y(),
+		    host.width(),
+		    host.height(),
+		    SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_ASYNCWINDOWPOS
+		);
+		auto wantRounded = this->mRadius > 0 ? 1 : 0;
+		if (wantRounded != this->mHostRounded) {
+			this->mHostRounded = wantRounded;
+			QMetaObject::invokeMethod(
+			    this,
+			    [this, wantRounded]() { this->shapeHost(wantRounded != 0); },
+			    Qt::QueuedConnection
+			);
+		}
+	} else if (this->mHost != nullptr && this->mApplied.fVisible) {
+		ShowWindowAsync(this->mHost, SW_HIDE);
+	}
+
 	if (std::memcmp(&props, &this->mApplied, sizeof(props)) == 0) return;
 	if (FAILED(DwmUpdateThumbnailProperties(this->mThumbnail, &props))) {
-		this->unregister();
-		emit this->hasContentChanged();
+		QMetaObject::invokeMethod(
+		    this,
+		    [this]() {
+			    this->unregister();
+			    emit this->hasContentChanged();
+		    },
+		    Qt::QueuedConnection
+		);
 		return;
 	}
 	this->mApplied = props;
+}
+
+void WindowThumbnail::shapeHost(bool rounded) {
+	if (this->mHost == nullptr) return;
+	// DWM ignores window regions when it draws a thumbnail, but it does clip
+	// it to the rounded corners it gives the window itself.
+	auto corners = rounded ? DWMWCP_ROUND : DWMWCP_DONOTROUND;
+	DwmSetWindowAttribute(this->mHost, DWMWA_WINDOW_CORNER_PREFERENCE, &corners, sizeof(corners));
+	COLORREF border = DWMWA_COLOR_NONE;
+	DwmSetWindowAttribute(this->mHost, DWMWA_BORDER_COLOR, &border, sizeof(border));
+}
+
+void WindowThumbnail::setRadius(qreal radius) {
+	if (qFuzzyCompare(radius, this->mRadius)) return;
+	this->mRadius = radius;
+	emit this->radiusChanged();
+	if (auto* window = this->window()) window->update();
 }
 
 void WindowThumbnail::setSourceSize(QSize size) {

@@ -15,7 +15,6 @@ namespace qs::windows {
 
 namespace {
 
-// end-4's emphasizedDecel.
 constexpr double CURVE_X1 = 0.05;
 constexpr double CURVE_Y1 = 0.7;
 constexpr double CURVE_X2 = 0.1;
@@ -38,10 +37,8 @@ double ease(double x) {
 	return bezierAt(CURVE_Y1, CURVE_Y2, (lo + hi) / 2);
 }
 
-// How long a window that was asked to close may take before it comes back.
 constexpr int CLOSE_GIVE_BACK_MS = 1500;
 
-// A still of what is on screen in `frame`, in a window of its own off screen.
 HWND snapshotOf(const QRect& frame) {
 	auto width = frame.width();
 	auto height = frame.height();
@@ -106,8 +103,6 @@ HWND snapshotOf(const QRect& frame) {
 
 namespace {
 
-// end-4: windowsIn speed 3 (300 ms), windowsOut speed 2 (200 ms), both
-// emphasizedDecel; popin 80% in, 90% out; fadeIn/fadeOut alongside.
 constexpr double POP_IN_MS = 300;
 constexpr double POP_OUT_MS = 200;
 constexpr double POP_IN_SCALE = 0.8;
@@ -132,10 +127,6 @@ int WindowPop::popOut(HWND hwnd) {
 	return static_cast<int>(POP_OUT_MS);
 }
 
-// Acrylic glass for a window with a see-through backdrop (Windows Terminal's
-// acrylic, Windows 11's mica): a thumbnail carries the app's content but not
-// the backdrop DWM draws behind it, which then showed up only once the window
-// landed. This sits under the cover and follows the thumbnail's rect.
 struct AccentPolicy {
 	DWORD accentState;
 	DWORD accentFlags;
@@ -260,9 +251,6 @@ HWND createMotionCover(const QRect& frame) {
 	return cover;
 }
 
-// A cover in `frame` that shows `source` (its `sourceRect`) popping in or out,
-// stacked just above `below`. `shown` runs once the cover is up and `done`
-// on the GUI thread when the animation ends.
 bool popCover(
     HWND source,
     const QRect& frame,
@@ -335,8 +323,6 @@ bool popCover(
 	if (shown) shown();
 	DwmFlush();
 
-	// A short animation on its own thread, on the compositor clock; the cover
-	// is released back on the thread that owns it.
 	std::thread([cover, thumbnail, apply, in, lingerMs, glass, done = std::move(done)]() {
 		auto duration = in ? POP_IN_MS : POP_OUT_MS;
 		auto start = std::chrono::steady_clock::now();
@@ -362,8 +348,6 @@ bool popCover(
 		    QCoreApplication::instance(),
 		    [cover, thumbnail, done, lingerMs, glass]() {
 			    if (done) done();
-			    // Over a window that just moved into place, the cover stays a
-			    // moment, until the window is there.
 			    QTimer::singleShot(lingerMs, QCoreApplication::instance(), [cover, thumbnail, glass]() {
 				    DwmUnregisterThumbnail(thumbnail);
 				    DestroyWindow(cover);
@@ -395,7 +379,6 @@ void WindowPop::start(HWND hwnd, bool in) {
 	    bounds.right - raw.left,
 	    bounds.bottom - raw.top
 	};
-	// The thumbnail takes the window's place in the same frame it hides.
 	auto popped = popCover(
 	    hwnd,
 	    frame,
@@ -419,12 +402,8 @@ bool WindowPop::closeOut(HWND hwnd, const std::function<void()>& close) {
 	}
 	auto frame =
 	    QRect(bounds.left, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top);
-	// A still of it as it looks now: the app is gone a moment later.
 	auto* still = snapshotOf(frame);
 	if (still == nullptr) return false;
-	// The real window leaves the screen as its still starts popping out, or it
-	// showed whole behind the still until the app was done closing. An app
-	// that doesn't close (it asks to save, say) gets it back.
 	RECT raw {};
 	GetWindowRect(hwnd, &raw);
 	auto away = [hwnd, raw, close]() {
@@ -450,8 +429,6 @@ bool WindowPop::closeOut(HWND hwnd, const std::function<void()>& close) {
 }
 
 namespace {
-// How long a new window may take to reach its tile's size before popping in
-// anyway, and how long the cover stays once the window is in place.
 constexpr int SIZE_WAIT_MS = 300;
 constexpr int SIZE_POLL_MS = 16;
 constexpr int LAND_LINGER_MS = 60;
@@ -488,8 +465,6 @@ void popInNow(HWND hwnd, const QRect& frame, const std::function<void()>& land) 
 } // namespace
 
 void WindowPop::popInAt(HWND hwnd, const QRect& frame, const std::function<void()>& land) {
-	// The app may still be at the size it opened with: popping that in blew its
-	// content up. Wait (briefly) for it to take its tile's size first.
 	auto* timer = new QTimer(QCoreApplication::instance());
 	auto started = std::chrono::steady_clock::now();
 	timer->setInterval(SIZE_POLL_MS);

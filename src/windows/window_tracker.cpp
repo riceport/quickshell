@@ -65,8 +65,8 @@ std::atomic<bool> gParkNew = false;                             // NOLINT
 std::mutex gParkMutex;                                          // NOLINT
 std::unordered_map<HWND, std::pair<RECT, qint64>> gEarlyParked; // NOLINT
 std::atomic<int> gEarlyParkCount = 0;                           // NOLINT
-constexpr qint64 EARLY_PARK_MS = 1000;     // never tracked: not an app window after all
-constexpr qint64 EARLY_PARK_SAFETY_MS = 5000; // tracked: tiling releases it; just in case
+constexpr qint64 EARLY_PARK_MS = 1000;
+constexpr qint64 EARLY_PARK_SAFETY_MS = 5000;
 
 constexpr const wchar_t* PARK_PROP = L"qs.parked";
 using ParkSetEnabled = void (*)(BOOL, DWORD);

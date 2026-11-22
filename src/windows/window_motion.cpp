@@ -156,7 +156,7 @@ HWND snapshotOf(const QRect& frame) {
 	return host;
 }
 
-} // namespace
+}
 
 bool WindowMotion::travelsAsStill(HWND hwnd) { return paintsOnlyOnScreen(hwnd); }
 
@@ -194,7 +194,7 @@ bool isAbove(HWND window, HWND reference) {
 
 QPointer<WindowMotion> MOTION; // NOLINT
 
-} // namespace
+}
 
 WindowMotion* WindowMotion::instance() {
 	if (MOTION.isNull()) MOTION = new WindowMotion(QCoreApplication::instance());
@@ -323,7 +323,7 @@ QSize coveringPart(const QSize& source, const QSize& frame) {
 	};
 }
 
-} // namespace
+}
 
 void WindowMotion::layout(Entry& entry, double progress) {
 	entry.progress = progress;
@@ -405,7 +405,7 @@ int depthOf(HWND hwnd) {
 		depth++;
 	return depth;
 }
-} // namespace
+}
 
 void WindowMotion::updateHoles() {
 	if (this->cover == nullptr) return;
@@ -425,7 +425,7 @@ void WindowMotion::updateHoles() {
 			hole(QRect(QPoint(bounds.left, bounds.top), QPoint(bounds.right - 1, bounds.bottom - 1)));
 		}
 	}
-	SetWindowRgn(this->cover, region, FALSE); // the window owns the region now
+	SetWindowRgn(this->cover, region, FALSE);
 }
 
 bool WindowMotion::placeSceneThumbnail(HWND hwnd, HTHUMBNAIL thumbnail, const QRect& tile) {
@@ -955,7 +955,7 @@ void setCloaked(HWND hwnd, bool cloaked) {
 	DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, &value, sizeof(value));
 }
 
-} // namespace
+}
 
 void WindowPop::popIn(HWND hwnd) {
 	if (hwnd == nullptr) return;
@@ -1201,7 +1201,7 @@ bool popCover(
 	return true;
 }
 
-} // namespace
+}
 
 void WindowPop::start(HWND hwnd, bool in) {
 	RECT raw {};
@@ -1303,7 +1303,7 @@ void popInNow(HWND hwnd, const QRect& frame, const std::function<void()>& land) 
 		land();
 	}
 }
-} // namespace
+}
 
 void WindowPop::popInAt(HWND hwnd, const QRect& frame, const std::function<void()>& land) {
 	auto* timer = new QTimer(QCoreApplication::instance());
@@ -1321,4 +1321,4 @@ void WindowPop::popInAt(HWND hwnd, const QRect& frame, const std::function<void(
 	timer->start();
 }
 
-} // namespace qs::windows
+}

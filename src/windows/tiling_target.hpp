@@ -37,4 +37,4 @@ cursorInsertionTarget(const LayoutEngine& layout, const QPoint& cursor) {
 	return chosen;
 }
 
-} // namespace qs::windows::tiling
+}

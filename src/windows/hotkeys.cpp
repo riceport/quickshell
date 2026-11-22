@@ -1198,7 +1198,7 @@ QString defaultBrowser() {
 	return QString::fromWCharArray(path);
 }
 
-} // namespace
+}
 
 void HotkeyManager::runExec(const Bind& bind) const {
 	auto commands = QStringList();

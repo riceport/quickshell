@@ -26,7 +26,7 @@ QHash<HWND, QRect>& heldSpaces() {
 	static QHash<HWND, QRect> held; // NOLINT
 	return held;
 }
-} // namespace
+}
 
 namespace {
 Q_LOGGING_CATEGORY(logAppBar, "quickshell.windows.appbar", QtWarningMsg);

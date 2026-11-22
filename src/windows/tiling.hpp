@@ -94,8 +94,10 @@ public:
 	void expectBarSpace(const QString& screenName, bool top, int reserved);
 
 	[[nodiscard]] bool isTiled(TrackedWindow* window) const;
+	[[nodiscard]] bool allowsHoverFocus(TrackedWindow* window) const;
 	[[nodiscard]] bool occupiesDwindleTile(HWND hwnd) const;
 	[[nodiscard]] TrackedWindow* focusedWindow() const;
+	[[nodiscard]] TrackedWindow* fullscreenShortcutTarget(TrackedWindow* focused) const;
 
 	bool focusDirection(Edge direction);
 	bool moveDirection(Edge direction);
@@ -126,7 +128,9 @@ public:
 	bool toggleMaximize(TrackedWindow* window);
 	bool toggleFullscreen(TrackedWindow* window);
 	[[nodiscard]] TrackedWindow* specialFullscreenWindow() const;
+	[[nodiscard]] TrackedWindow* specialMaximizedWindow() const;
 	void updateShellFullscreen();
+	void warnFullscreenConflict(TrackedWindow* source, qsizetype desktop = -1);
 	void restoreLeftFullscreen(TrackedWindow* window);
 
 	bool beginEdgeDrag(TrackedWindow* window, bool left, bool top);
@@ -147,6 +151,7 @@ signals:
 	void preserveSplitChanged();
 	void excludedChanged();
 	void fullscreenScreensChanged();
+	void fullscreenConflict(const QString& appId, const QString& title, bool exclusive);
 	void layoutChanged();
 	void smartSplitChanged();
 	void forceSplitChanged();
@@ -214,6 +219,7 @@ private:
 		QRect restore;
 		bool tinyCornersApplied = false;
 		bool fresh = false;
+		bool appFullscreen = false;
 		bool staged = false;
 		bool maximizedTile = false;
 		bool focusMaximized = false;
@@ -233,6 +239,8 @@ private:
 		QRect fullscreenRestore;
 		bool fullscreenWasMaximized = false;
 		bool fullscreenToggled = false;
+		bool fullscreenLookPending = false;
+		std::optional<float> fullscreenTileRadius;
 	};
 
 	bool start();
@@ -269,8 +277,9 @@ private:
 	bool stageOccluding(HWND hwnd);
 	void releaseStaged(const QList<HWND>& windows);
 	void leaveFullscreen(Managed& m);
+	void updateFullscreenLook(Managed& m);
 	void yieldFullscreenTo(Managed& m);
-	[[nodiscard]] QRect tileRect(const Layout* layout, TrackedWindow* window) const;
+	[[nodiscard]] QRect tileRect(const Layout* layout, TrackedWindow* window, bool fillLayout = false) const;
 	void place(Managed& m, const QRect& tile);
 	void hold(Managed& m, const QRect& tile);
 	void cacheNextCloseFrame();
@@ -330,6 +339,7 @@ private:
 	bool mPreserveSplit = true;
 	QStringList mExcluded;
 	QStringList mFullscreenScreens;
+	QSet<HWND> mNativeFullscreen;
 	QString mLayout = QStringLiteral("dwindle");
 	bool mSmartSplit = false;
 	qint32 mForceSplit = 0;
@@ -447,6 +457,7 @@ signals:
 	void preserveSplitChanged();
 	void excludedChanged();
 	void fullscreenScreensChanged();
+	void fullscreenConflict(const QString& appId, const QString& title, bool exclusive);
 	void layoutChanged();
 	void smartSplitChanged();
 	void forceSplitChanged();

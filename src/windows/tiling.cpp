@@ -1,4 +1,5 @@
 #include "tiling.hpp"
+#include <shellapi.h>
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -79,6 +80,27 @@ void setWindowShadowsSuppressed(bool suppress) {
 }
 
 using tiling::Edge;
+
+void setFullscreenLook(HWND hwnd, bool fullscreen);
+
+bool framelessWindow(HWND hwnd) {
+	RECT window {};
+	RECT client {};
+	return GetWindowRect(hwnd, &window) && GetClientRect(hwnd, &client) && client.right > 0
+	    && client.right == window.right - window.left && client.bottom == window.bottom - window.top;
+}
+
+bool framelessCover(HWND hwnd) {
+	if (IsZoomed(hwnd) || !framelessWindow(hwnd)) return false;
+	RECT window {};
+	MONITORINFO info {.cbSize = sizeof(MONITORINFO)};
+	if (!GetWindowRect(hwnd, &window)
+	    || !GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &info))
+		return false;
+	const auto& screen = info.rcMonitor;
+	return window.left <= screen.left && window.top <= screen.top && window.right >= screen.right
+	    && window.bottom >= screen.bottom;
+}
 
 constexpr int SYNC_DELAY_MS = 30;
 constexpr int DWINDLE_FIRST_OPENING_INTERVAL_MS = 72;
@@ -936,6 +958,24 @@ bool TilingManager::isTiled(TrackedWindow* window) const {
 	return iter != this->managed.end() && iter->second.layout != nullptr;
 }
 
+bool TilingManager::allowsHoverFocus(TrackedWindow* window) const {
+	auto target = this->managed.find(window);
+	if (target == this->managed.end() || target->second.layout == nullptr) return true;
+
+	const auto special = Scratchpad::holds(window);
+	for (const auto& [other, m]: this->managed) {
+		if (other == window || other->minimized()) continue;
+		if (m.focusMaximized && m.layout == target->second.layout) return false;
+		if (m.fullscreen && Scratchpad::holds(other) == special
+		    && (special || (other->desktop() == window->desktop() && other->screen() == window->screen())))
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
 bool TilingManager::occupiesDwindleTile(HWND hwnd) const {
 	if (this->tracker == nullptr) return false;
 	auto found = this->managed.find(this->tracker->windowFor(hwnd));
@@ -1010,7 +1050,10 @@ bool TilingManager::start() {
 		this->markAll();
 	}));
 	c.append(QObject::connect(Scratchpad::instance(), &Scratchpad::shownChanged, this, [this]() {
-		if (Scratchpad::instance()->shown()) return;
+		if (Scratchpad::instance()->shown()) {
+			this->warnFullscreenConflict(nullptr, this->desktops->shownIndex());
+			return;
+		}
 		for (auto& [window, m]: this->managed) {
 			if (m.focusMaximized && m.layout != nullptr) this->markLayout(m.layout);
 		}
@@ -1107,6 +1150,7 @@ void TilingManager::manage(TrackedWindow* window) {
 	m.fresh = startup::settled();
 	m.managedAt = QDateTime::currentMSecsSinceEpoch();
 	m.elevated = isMoreElevated(window->hwnd());
+	m.appFullscreen = framelessCover(window->hwnd());
 
 	if (m.elevated) {
 		qCDebug(logTiling) << "Window" << window->addressHex() << window->appId()
@@ -1123,6 +1167,11 @@ void TilingManager::manage(TrackedWindow* window) {
 	m.fresh = startup::settled();
 
 	auto mark = [this, window]() { this->markWindow(window); };
+	if (m.fresh && !m.appFullscreen) {
+		QTimer::singleShot(0, this, [this, tracked = QPointer(window)] {
+			if (tracked != nullptr && this->managed.contains(tracked.data())) this->warnFullscreenConflict(tracked.data());
+		});
+	}
 	QObject::connect(window, &TrackedWindow::minimizedChanged, this, mark);
 	QObject::connect(window, &TrackedWindow::maximizedChanged, this, mark);
 	QObject::connect(window, &TrackedWindow::fullscreenChanged, this, mark);
@@ -1764,6 +1813,7 @@ void TilingManager::apply(Layout* layout) {
 		}
 		presenting = DwindleScene::presenting(monitor);
 	}
+	WinPanelWindow::finishFullscreenBarHandoff(monitorForScreen(layout->screen), presenting);
 
 	auto* scroll = TilingManager::scrollingOf(layout);
 	auto in = toPhysical(this->mGapsIn, layout->screen->devicePixelRatio());
@@ -1775,18 +1825,18 @@ void TilingManager::apply(Layout* layout) {
 		auto& m = this->managed.at(window);
 		m.openingFrame = {};
 		if (this->stateOf(m) != State::Tiled) continue;
+		if (!presenting) {
+			if (std::exchange(m.fullscreenLookPending, false)) setFullscreenLook(window->hwnd(), m.fullscreen);
+			if (!m.fullscreen) m.fullscreenTileRadius.reset();
+		}
 
 		auto parked = scroll != nullptr && scroll->isParked(id);
 		auto restore = QRect();
 		if (parked) restore = clampInto(scroll->visibleBox(id).adjusted(in, in, -in, -in), rects.work);
 		this->markOffscreen(m, parked, restore);
 
-		auto tile = this->tileRect(layout, window);
-		if (m.maximizedTile && !layout->special) tile = rects.work;
-		if (m.focusMaximized && !layout->special) {
-			auto gap = toPhysical(this->mGapsOut, layout->screen->devicePixelRatio());
-			tile = rects.work.adjusted(gap, gap, -gap, -gap);
-		}
+		auto tile = m.maximizedTile && !layout->special && !m.focusMaximized
+		            ? rects.work : this->tileRect(layout, window, m.focusMaximized);
 		if (m.fullscreen) {
 			tile = fullscreenFrame(window->hwnd(), rects.monitor);
 			if (layout->special) tile.translate(0, this->mSpecialOffset);
@@ -1860,7 +1910,10 @@ bool TilingManager::stageOccluding(HWND hwnd) {
 
 void TilingManager::releaseStaged(const QList<HWND>& windows) {
 	for (auto& [window, m]: this->managed) {
-		if ((!m.staged && !m.contractionHeld) || !windows.contains(window->hwnd())) continue;
+		if (!windows.contains(window->hwnd())) continue;
+		if (std::exchange(m.fullscreenLookPending, false)) setFullscreenLook(window->hwnd(), m.fullscreen);
+		if (!m.fullscreen) m.fullscreenTileRadius.reset();
+		if (!m.staged && !m.contractionHeld) continue;
 		const auto wasStaged = std::exchange(m.staged, false);
 		const auto wasHeld = std::exchange(m.contractionHeld, false);
 		m.accepted = QRect();
@@ -1896,13 +1949,8 @@ bool TilingManager::dwindlePlan(
 		if (this->stateOf(m) != State::Tiled || m.popping || m.elevated
 		    || this->moving.contains(window))
 			return false;
-		auto tile = m.maximizedTile ? work : this->tileRect(layout, window);
-		if (m.focusMaximized && !layout->special) {
-			const auto rects = monitorRects(monitorForScreen(layout->screen));
-			if (!rects.valid) return false;
-			auto gap = toPhysical(this->mGapsOut, layout->screen->devicePixelRatio());
-			tile = rects.work.adjusted(gap, gap, -gap, -gap);
-		}
+		auto tile = m.maximizedTile && !m.focusMaximized
+		            ? work : this->tileRect(layout, window, m.focusMaximized);
 		if (m.fullscreen) {
 			const auto rects = monitorRects(monitorForScreen(layout->screen));
 			if (!rects.valid) return false;
@@ -1913,7 +1961,9 @@ bool TilingManager::dwindlePlan(
 		}
 		if (still) {
 			if (m.target != tile) return false;
-			plan.append({window->hwnd(), tile, tile, true});
+			plan.append({window->hwnd(), tile, tile, true, {},
+			             m.fullscreen ? DwindleFullscreen::Active : DwindleFullscreen::None,
+			             m.fullscreen ? std::optional(0.0f) : std::nullopt});
 		} else {
 			auto previous = m.target.isEmpty() && !m.dropped ? QRect() : this->managedFrame(m);
 			auto settled = m.dropped || (!previous.isEmpty() && std::abs(previous.left() - m.target.left()) <= 4
@@ -1921,7 +1971,12 @@ bool TilingManager::dwindlePlan(
 			                             && std::abs(previous.right() - m.target.right()) <= 4
 			                             && std::abs(previous.bottom() - m.target.bottom()) <= 4);
 			changed |= tile != m.target;
-			plan.append({window->hwnd(), previous, tile, settled, m.openingFrame});
+			const auto leaving = !m.fullscreen && m.fullscreenLookPending;
+			const auto radius = m.fullscreen ? std::optional(0.0f)
+			                   : leaving ? m.fullscreenTileRadius : std::nullopt;
+			const auto fullscreen = m.fullscreen ? DwindleFullscreen::Active
+			                        : leaving ? DwindleFullscreen::Leaving : DwindleFullscreen::None;
+			plan.append({window->hwnd(), previous, tile, settled, m.openingFrame, fullscreen, radius});
 		}
 		participants.insert(window->hwnd());
 	}
@@ -1956,9 +2011,9 @@ void TilingManager::coverNewWindow(HWND hwnd) {
 		DwindleScene::cover(monitor, rects.work, plan);
 }
 
-QRect TilingManager::tileRect(const Layout* layout, TrackedWindow* window) const {
-	auto box = layout->tree->box(idOf(window));
+QRect TilingManager::tileRect(const Layout* layout, TrackedWindow* window, bool fillLayout) const {
 	auto area = layout->tree->area();
+	auto box = fillLayout ? area : layout->tree->box(idOf(window));
 	auto dpr = layout->screen->devicePixelRatio();
 	auto in = toPhysical(this->mGapsIn, dpr);
 	auto out = toPhysical(layout->special ? SPECIAL_GAPS_OUT : this->mGapsOut, dpr);
@@ -2445,7 +2500,8 @@ QHash<HWND, QRect> TilingManager::specialFrames() const {
 			if (found == this->managed.end() || this->stateOf(found->second) != State::Tiled) continue;
 			auto frame = found->second.fullscreen
 			               ? fullscreenFrame(window->hwnd(), monitor)
-			               : this->tileRect(layout.get(), window).translated(0, -this->mSpecialOffset);
+			               : this->tileRect(layout.get(), window, found->second.focusMaximized)
+			                     .translated(0, -this->mSpecialOffset);
 			frames.insert(window->hwnd(), frame);
 		}
 	}
@@ -2966,6 +3022,24 @@ TrackedWindow* TilingManager::focusedWindow() const {
 	return foreground;
 }
 
+TrackedWindow* TilingManager::fullscreenShortcutTarget(TrackedWindow* focused) const {
+	POINT point {};
+	if (!SuperDragManager::instance()->focusFollowsMouse() || !GetPhysicalCursorPos(&point))
+		return focused;
+
+	auto* hit = WindowFromPhysicalPoint(point);
+	auto* native = hit == nullptr ? nullptr : GetAncestor(hit, GA_ROOT);
+	auto visual = DwindleScene::windowAt(point, native);
+	auto* target = this->tracker->windowFor(visual.value_or(native));
+	auto it = this->managed.find(target);
+	if (it == this->managed.end() || it->second.layout == nullptr
+	    || this->stateOf(it->second) != State::Tiled
+	    || !this->sceneShows(it->second.layout, this->desktops->currentIndex()))
+		return focused;
+	if (visual.has_value() || !this->allowsHoverFocus(target)) return target;
+	return focused;
+}
+
 TilingManager::Managed* TilingManager::tiledActive() {
 	if (this->tracker == nullptr) return nullptr;
 
@@ -3163,7 +3237,7 @@ bool TilingManager::moveDirection(Edge direction) {
 	auto* m = this->tiledActive();
 	if (m == nullptr) return false;
 
-	if (m->layout->special) {
+	if (m->layout->special && m->layout->tree->kind() != tiling::Kind::Dwindle) {
 		auto* next = this->neighbour(*m, direction);
 		if (next != nullptr && next->layout == m->layout) this->swapWindows(*m, *next);
 		return true;
@@ -3187,8 +3261,9 @@ bool TilingManager::moveDirection(Edge direction) {
 		this->swapWindows(*m, *next);
 	} else if (next != nullptr) {
 		this->moveToLayout(*m, next->layout, next->window);
-	} else if (auto* screen = this->screenInDirection(m->layout->screen, direction)) {
-		this->moveToLayout(*m, this->layoutAt(m->layout->desktop, screen, true), nullptr);
+	} else if (!m->layout->special) {
+		if (auto* screen = this->screenInDirection(m->layout->screen, direction))
+			this->moveToLayout(*m, this->layoutAt(m->layout->desktop, screen, true), nullptr);
 	}
 
 	return true;
@@ -3388,8 +3463,9 @@ bool TilingManager::toggleFit(TrackedWindow* window) {
 bool TilingManager::toggleMaximize(TrackedWindow* window) {
 	auto iter = this->managed.find(window);
 	if (iter == this->managed.end()) return false;
+	this->warnFullscreenConflict(window);
 	auto& m = iter->second;
-	if (m.fullscreen && m.layout != nullptr && !m.layout->special && !window->minimized()
+	if (m.fullscreen && m.layout != nullptr && !window->minimized()
 	    && this->stateOf(m) == State::Tiled && !m.elevated
 	    && m.layout->tree->kind() == tiling::Kind::Dwindle && DwindleScene::enabled()
 	    && this->mAnimateMoves && this->sceneShows(m.layout, this->desktops->currentIndex())) {
@@ -3406,12 +3482,13 @@ bool TilingManager::toggleMaximize(TrackedWindow* window) {
 		window->activate();
 		return true;
 	}
-	if (m.layout == nullptr || m.layout->special || m.fullscreen || m.elevated || window->minimized()
+	if (m.layout == nullptr || m.fullscreen || m.elevated || window->minimized()
 	    || this->stateOf(m) != State::Tiled)
 		return false;
 	if (DwindleScene::enabled() && m.layout->tree->kind() == tiling::Kind::Dwindle
 	    && this->mAnimateMoves && this->sceneShows(m.layout, this->desktops->currentIndex())) {
 		const auto enabled = !m.focusMaximized;
+		if (enabled) this->yieldFullscreenTo(m);
 		for (auto& [other, existing]: this->managed) {
 			if (existing.layout == m.layout) existing.focusMaximized = false;
 		}
@@ -3422,6 +3499,7 @@ bool TilingManager::toggleMaximize(TrackedWindow* window) {
 		return true;
 	}
 
+	if (m.layout->special) return false;
 	auto* hwnd = window->hwnd();
 	m.maximizedTile = !m.maximizedTile;
 	ShowWindow(hwnd, m.maximizedTile ? SW_MAXIMIZE : SW_RESTORE);
@@ -3541,6 +3619,7 @@ bool TilingManager::toggleFullscreen(TrackedWindow* window) {
 		if (!GetWindowRect(hwnd, &raw)) return false;
 		auto before = QRect(QPoint(raw.left, raw.top), QPoint(raw.right - 1, raw.bottom - 1));
 		for (auto& [other, existing]: this->managed) {
+			if (m.layout != nullptr && existing.layout == m.layout) existing.focusMaximized = false;
 			if (!existing.fullscreen || Scratchpad::holds(other) != special) continue;
 			if (special || (other->desktop() == window->desktop() && other->screen() == window->screen())) {
 				this->leaveFullscreen(existing);
@@ -3556,7 +3635,8 @@ bool TilingManager::toggleFullscreen(TrackedWindow* window) {
 
 		m.fullscreen = true;
 		m.fullscreenToggled = true;
-		setFullscreenLook(hwnd, true);
+		this->updateFullscreenLook(m);
+		if (m.fullscreenTileRadius.has_value()) WinPanelWindow::prepareFullscreenBarHandoff(monitor);
 		this->markLayout(m.layout);
 		window->activate();
 		rememberFullscreen(window, true);
@@ -3569,7 +3649,23 @@ bool TilingManager::toggleFullscreen(TrackedWindow* window) {
 	                   << (m.fullscreen ? "goes fullscreen" : "leaves fullscreen") << "state" << static_cast<int>(this->stateOf(m))
 	                   << "layout" << (m.layout != nullptr);
 	this->updateShellFullscreen();
+	this->warnFullscreenConflict(window);
 	return true;
+}
+
+void TilingManager::warnFullscreenConflict(TrackedWindow* source, qsizetype desktop) {
+	if (!startup::settled()) return;
+	if (source != nullptr) desktop = source->desktop();
+	if (desktop < 0) return;
+	for (const auto& [window, m]: this->managed) {
+		if (window->minimized() || window->desktop() != desktop) continue;
+		if (!this->mNativeFullscreen.contains(window->hwnd()) && !(m.appFullscreen && !m.fullscreen)) continue;
+		if (window == source && this->mNativeFullscreen.contains(window->hwnd()) && !m.appFullscreen) continue;
+		auto state = QUERY_USER_NOTIFICATION_STATE {};
+		const auto exclusive = SUCCEEDED(SHQueryUserNotificationState(&state)) && state == QUNS_RUNNING_D3D_FULL_SCREEN;
+		emit this->fullscreenConflict(window->appId(), window->title(), exclusive);
+		return;
+	}
 }
 
 void TilingManager::leaveFullscreen(Managed& m) {
@@ -3581,8 +3677,23 @@ void TilingManager::leaveFullscreen(Managed& m) {
 	m.fullscreen = false;
 	m.fullscreenToggled = true;
 	unmarkFullscreen(hwnd);
-	setFullscreenLook(hwnd, false);
+	this->updateFullscreenLook(m);
 	this->markLayout(m.layout);
+}
+
+void TilingManager::updateFullscreenLook(Managed& m) {
+	auto* hwnd = m.window->hwnd();
+	const auto animate = DwindleScene::enabled() && this->mAnimateMoves && m.layout != nullptr
+	    && m.layout->tree->kind() == tiling::Kind::Dwindle
+	    && this->sceneShows(m.layout, this->desktops->currentIndex())
+	    && this->stateOf(m) == State::Tiled;
+	if (!animate) m.fullscreenTileRadius.reset();
+	else if (m.fullscreen && !m.fullscreenTileRadius.has_value())
+		m.fullscreenTileRadius = DwindleScene::cornerRadius(hwnd);
+
+	if (m.fullscreen) this->restoreTinyCorners(m);
+	m.fullscreenLookPending = animate && !m.fullscreen;
+	if (!m.fullscreenLookPending) setFullscreenLook(hwnd, m.fullscreen);
 }
 
 TrackedWindow* TilingManager::specialFullscreenWindow() const {
@@ -3592,21 +3703,40 @@ TrackedWindow* TilingManager::specialFullscreenWindow() const {
 	return nullptr;
 }
 
+TrackedWindow* TilingManager::specialMaximizedWindow() const {
+	for (const auto& [window, m]: this->managed) {
+		if (m.focusMaximized && m.layout != nullptr && m.layout->special && !window->minimized())
+			return window;
+	}
+	return nullptr;
+}
+
 void TilingManager::updateShellFullscreen() {
 	auto shown = this->desktops != nullptr ? this->desktops->shownIndex() : -1;
 	auto* scratchpad = Scratchpad::instance();
 	auto* specialMonitor = scratchpad->shown() ? scratchpad->monitor() : nullptr;
 	QSet<HMONITOR> fullscreenMonitors;
+	QHash<HMONITOR, HWND> managedFullscreenWindows;
+	QSet<HWND> nativeFullscreen;
+	for (auto& [window, m]: this->managed) {
+		if (m.appFullscreen && !framelessWindow(window->hwnd())) m.appFullscreen = false;
+	}
 	for (const auto& [window, m]: this->managed) {
 		if (window->minimized()) continue;
-		if (!m.fullscreen && !window->borderlessFullscreen()) continue;
-
-		if (Scratchpad::holds(window)) {
-			if (specialMonitor != nullptr) fullscreenMonitors.insert(specialMonitor);
-		} else if (window->desktop() == shown) {
-			auto* monitor = monitorForScreen(window->screen());
-			if (monitor != nullptr && monitor != specialMonitor) fullscreenMonitors.insert(monitor);
+		if (!m.fullscreen && !m.fullscreenLookPending && !m.fullscreenTileRadius.has_value()
+		    && (window->borderlessFullscreen() || (window->fullscreen() && framelessCover(window->hwnd()))))
+		{
+			nativeFullscreen.insert(window->hwnd());
 		}
+		if (!m.fullscreen && (m.fullscreenLookPending || m.fullscreenTileRadius.has_value()
+		                      || !window->borderlessFullscreen()))
+			continue;
+
+		auto* monitor = Scratchpad::holds(window) ? specialMonitor
+		               : window->desktop() == shown ? monitorForScreen(window->screen()) : nullptr;
+		if (monitor == nullptr || (!Scratchpad::holds(window) && monitor == specialMonitor)) continue;
+		fullscreenMonitors.insert(monitor);
+		if (m.fullscreen) managedFullscreenWindows.insert(monitor, window->hwnd());
 	}
 	QStringList fullscreenScreens;
 	for (auto* screen: QGuiApplication::screens()) {
@@ -3616,7 +3746,8 @@ void TilingManager::updateShellFullscreen() {
 		this->mFullscreenScreens = fullscreenScreens;
 		emit this->fullscreenScreensChanged();
 	}
-	WinPanelWindow::setShellFullscreen(fullscreenMonitors);
+	this->mNativeFullscreen = nativeFullscreen;
+	WinPanelWindow::setShellFullscreen(fullscreenMonitors, managedFullscreenWindows);
 }
 
 bool TilingManager::toggleSplit(TrackedWindow* window) {
@@ -3858,6 +3989,7 @@ Tiling::Tiling(QObject* parent): QObject(parent) {
 	// clang-format on
 	QObject::connect(manager, &TilingManager::excludedChanged, this, &Tiling::excludedChanged);
 	QObject::connect(manager, &TilingManager::fullscreenScreensChanged, this, &Tiling::fullscreenScreensChanged);
+	QObject::connect(manager, &TilingManager::fullscreenConflict, this, &Tiling::fullscreenConflict);
 	QObject::connect(manager, &TilingManager::layoutChanged, this, &Tiling::layoutChanged);
 	QObject::connect(manager, &TilingManager::smartSplitChanged, this, &Tiling::smartSplitChanged);
 	QObject::connect(manager, &TilingManager::forceSplitChanged, this, &Tiling::forceSplitChanged);

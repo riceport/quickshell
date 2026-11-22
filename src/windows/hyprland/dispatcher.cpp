@@ -579,6 +579,19 @@ TrackedWindow* Dispatcher::resolveWindow(const QString& arg) const {
 	return nullptr;
 }
 
+void Dispatcher::focusWorkspaceFromWheel(int steps) {
+	auto* desktops = this->ipc->desktops();
+	auto count = desktops->count();
+	if (steps > 0 && count > 0 && count < qs::windows::VirtualDesktops::MAX_DESKTOPS
+	    && desktops->shownIndex() == count - 1)
+	{
+		this->focusWorkspace(QString::number(count + 1));
+		return;
+	}
+
+	this->focusWorkspace(QString(steps > 0 ? "+%1" : "-%1").arg(qAbs(steps)));
+}
+
 void Dispatcher::focusWorkspace(const QString& arg) {
 	auto create = false;
 	auto index = this->resolveWorkspace(arg, create);
@@ -656,18 +669,20 @@ void Dispatcher::fullscreen(const QString& selector, int mode) {
 	if (target.isEmpty() || target == "activewindow") this->ipc->tracker()->syncActive();
 
 	auto* window = this->resolveWindow(target);
+	auto* tiling = TilingManager::active();
+	if (tiling != nullptr && target.isEmpty()) window = tiling->fullscreenShortcutTarget(window);
 	if (window == nullptr || window->minimized()) return;
 
 	auto special = Scratchpad::holds(window);
 	if (special && !Scratchpad::instance()->shown()) return;
 
-	if (auto* tiling = TilingManager::active()) {
+	if (tiling != nullptr) {
 		if (mode == 1 ? tiling->toggleFullWidth(window) || tiling->toggleMaximize(window)
 		              : tiling->toggleFullscreen(window))
 			return;
 	}
 
-	if (!special || mode == 1) window->setMaximized(!window->maximized());
+	if (!special) window->setMaximized(!window->maximized());
 }
 
 void Dispatcher::pin(TrackedWindow* window) {

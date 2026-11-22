@@ -643,7 +643,7 @@ bool isMotionCover(HWND hwnd) {
 	return wcscmp(cls, L"QuickshellWindowMotion") == 0 || wcscmp(cls, L"QuickshellWindowPop") == 0
 	    || wcscmp(cls, L"QuickshellMotionSnapshot") == 0;
 }
-} // namespace
+}
 
 void SuperDragManager::onHover(POINT point, bool byLayout) {
 	auto* hit = WindowFromPoint(point);

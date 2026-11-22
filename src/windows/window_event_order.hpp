@@ -28,4 +28,4 @@ private:
 	QSet<Handle> seen;
 };
 
-} // namespace qs::windows
+}

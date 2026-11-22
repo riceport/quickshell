@@ -208,7 +208,7 @@ bool recoverOrphans(const QList<HWND>& held = {}) {
 	return scan.pending;
 }
 
-} // namespace
+}
 
 namespace {
 QPointer<Scratchpad> SCRATCHPAD; // NOLINT
@@ -906,4 +906,4 @@ void Scratchpad::restoreForCrash() {
 	}
 }
 
-} // namespace qs::windows
+}

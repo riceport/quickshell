@@ -79,7 +79,7 @@ signals:
 private:
 	struct Corner {
 		HWND hwnd = nullptr;
-		QRect hot; // in the window's own pixels
+		QRect hot;
 		bool tracking = false;
 	};
 
@@ -106,4 +106,4 @@ private:
 	QTimer topmostTimer;
 };
 
-} // namespace qs::windows
+}

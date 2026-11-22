@@ -2575,7 +2575,7 @@ void setFullscreenLook(HWND hwnd, bool fullscreen) {
 	DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &border, sizeof(border));
 }
 
-} // namespace
+}
 
 namespace {
 QRect waitingFrame(HWND hwnd, const QRect& tile) {
@@ -2591,7 +2591,7 @@ QRect waitingFrame(HWND hwnd, const QRect& tile) {
 	}
 	return parked;
 }
-} // namespace
+}
 
 bool TilingManager::popIn(Managed& m, const QRect& tile) {
 	auto* window = m.window;

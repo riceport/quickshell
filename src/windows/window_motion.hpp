@@ -18,4 +18,4 @@ public:
 	static void popInAt(HWND hwnd, const QRect& frame, const std::function<void()>& land);
 };
 
-} // namespace qs::windows
+}

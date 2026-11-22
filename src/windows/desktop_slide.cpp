@@ -223,7 +223,7 @@ bool hideThumbnail(HTHUMBNAIL thumbnail) {
 	return SUCCEEDED(DwmUpdateThumbnailProperties(thumbnail, &props));
 }
 
-} // namespace
+}
 
 DesktopSlide* DesktopSlide::instance() {
 	static QPointer<DesktopSlide> slide; // NOLINT
@@ -922,4 +922,4 @@ void DesktopSlide::finish() {
 void waitForCompositorFrame() { waitForFrame(); }
 double compositorRefreshMs() { return refreshPeriodMs(); }
 
-} // namespace qs::windows
+}

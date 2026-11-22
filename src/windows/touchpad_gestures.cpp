@@ -12,7 +12,7 @@ namespace qs::windows {
 namespace {
 Q_LOGGING_CATEGORY(logGestures, "quickshell.windows.gestures", QtWarningMsg);
 constexpr int SIMULATION_STEP_MS = 8;
-} // namespace
+}
 
 TouchpadGestures::TouchpadGestures(QObject* parent): QObject(parent) {
 	this->simulation.setInterval(SIMULATION_STEP_MS);
@@ -38,4 +38,4 @@ void TouchpadGestures::step() {
 	DesktopSlide::instance()->swipeEnd(0);
 }
 
-} // namespace qs::windows
+}

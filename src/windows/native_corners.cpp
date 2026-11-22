@@ -23,7 +23,7 @@ constexpr int TOPMOST_MS = 2000;
 bool cornerIsRight(int corner) { return corner == 1 || corner == 3; }
 bool cornerIsBottom(int corner) { return corner >= 2; }
 
-} // namespace
+}
 
 NativeScreenCorners::NativeScreenCorners(QObject* parent): QObject(parent) {
 	this->rebuildTimer.setSingleShot(true);
@@ -303,4 +303,4 @@ LRESULT NativeScreenCorners::handle(int index, UINT msg, WPARAM wParam, LPARAM l
 	}
 }
 
-} // namespace qs::windows
+}

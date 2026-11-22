@@ -157,7 +157,7 @@ void watchShow(HWND hwnd) {
 	pendingPops().insert(hwnd);
 }
 
-} // namespace
+}
 
 void WindowFrame::popIn(QObject* object) {
 	auto* window = qobject_cast<QWindow*>(object);
@@ -200,7 +200,7 @@ const bool POP_HOOK = []() {
 	ProxyWindowBase::beforeShowHook = [](QWindow* window) { WindowFrame::popIn(window); };
 	return true;
 }();
-} // namespace
+}
 
 int WindowFrame::popOut(QObject* object) {
 	auto* window = qobject_cast<QWindow*>(object);

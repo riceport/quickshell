@@ -27,4 +27,4 @@ private:
 	double durationMs = 0;
 };
 
-} // namespace qs::windows
+}

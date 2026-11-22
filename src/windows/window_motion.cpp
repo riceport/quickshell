@@ -99,7 +99,7 @@ HWND snapshotOf(const QRect& frame) {
 	return host;
 }
 
-} // namespace
+}
 
 namespace {
 
@@ -114,7 +114,7 @@ void setCloaked(HWND hwnd, bool cloaked) {
 	DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, &value, sizeof(value));
 }
 
-} // namespace
+}
 
 void WindowPop::popIn(HWND hwnd) {
 	if (hwnd == nullptr) return;
@@ -360,7 +360,7 @@ bool popCover(
 	return true;
 }
 
-} // namespace
+}
 
 void WindowPop::start(HWND hwnd, bool in) {
 	RECT raw {};
@@ -462,7 +462,7 @@ void popInNow(HWND hwnd, const QRect& frame, const std::function<void()>& land) 
 		land();
 	}
 }
-} // namespace
+}
 
 void WindowPop::popInAt(HWND hwnd, const QRect& frame, const std::function<void()>& land) {
 	auto* timer = new QTimer(QCoreApplication::instance());
@@ -480,4 +480,4 @@ void WindowPop::popInAt(HWND hwnd, const QRect& frame, const std::function<void(
 	timer->start();
 }
 
-} // namespace qs::windows
+}

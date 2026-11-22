@@ -101,4 +101,4 @@ private:
 	HBITMAP wallBitmap = nullptr;
 };
 
-} // namespace qs::windows
+}

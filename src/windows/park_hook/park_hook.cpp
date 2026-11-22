@@ -7,8 +7,8 @@ __declspec(allocate(".qsshared")) volatile DWORD gShellPid = 0; // NOLINT
 
 namespace {
 
-constexpr const wchar_t* PROP_PARKED = L"qs.parked"; // tick when parked
-constexpr const wchar_t* PROP_X = L"qs.px";          // where the app wants it
+constexpr const wchar_t* PROP_PARKED = L"qs.parked";
+constexpr const wchar_t* PROP_X = L"qs.px";
 constexpr const wchar_t* PROP_Y = L"qs.py";
 constexpr DWORD GIVE_UP_MS = 5000;
 
@@ -82,7 +82,7 @@ void onPosChanged(HWND hwnd, const WINDOWPOS* pos) {
 	remember(hwnd, pos->x, pos->y);
 	park(hwnd, pos->x);
 }
-} // namespace
+}
 
 extern "C" {
 
@@ -103,6 +103,6 @@ __declspec(dllexport) void qsParkSetEnabled(BOOL enabled, DWORD shellPid) {
 	InterlockedExchange(&gEnabled, enabled != FALSE ? 1 : 0);
 }
 
-} // extern "C"
+}
 
 BOOL WINAPI DllMain(HINSTANCE /*instance*/, DWORD /*reason*/, LPVOID /*reserved*/) { return TRUE; }

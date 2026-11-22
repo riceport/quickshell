@@ -141,9 +141,6 @@ float windowRadius(HWND hwnd) {
 	);
 	auto dip = configured && radius >= 0 && radius <= 64 ? radius : (smallCorner ? 4 : 8);
 	if (!configured) {
-		// Windhawk's custom-corner-radius hooks DWM itself: DWMWA_WINDOW_CORNER_PREFERENCE
-		// still reports the *style*, not the radius displayed by the compositor.
-		// Mirror the enabled mod's settings instead of assuming Windows' 4/8 DIP defaults.
 		constexpr auto* mod = L"SOFTWARE\\Windhawk\\Engine\\Mods\\custom-corner-radius";
 		DWORD disabled = 1;
 		DWORD size = sizeof(disabled);
@@ -1521,9 +1518,6 @@ void Scene::refresh() {
 	}
 	if (!this->released && this->occlusionStarted != 0) {
 		if (this->occludingTiles().isEmpty()) {
-			// The covering windows have finished parking. Don't abort the scene
-			// after the grace period: let the normal reflow/close animation settle.
-			// This matters for special, whose windows start in the topmost band.
 			this->occlusionStarted = 0;
 			for (auto& [hwnd, tile]: this->tiles) tile->occlusionRequested = 0;
 		} else if (static_cast<double>(now - this->occlusionStarted) / frequency() > OcclusionStageLimit) {

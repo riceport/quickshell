@@ -176,7 +176,7 @@ void CALLBACK queueEvent(
 
 	if (event == EVENT_OBJECT_LOCATIONCHANGE && gEarlyParkCount.load() > 0) parkEarly(hwnd, true);
 	if (event == EVENT_OBJECT_CREATE) {
-		if (GetAncestor(hwnd, GA_ROOT) == hwnd && parksEarly(hwnd)) parkEarly(hwnd);
+		if (GetAncestor(hwnd, GA_ROOT) == hwnd && IsWindowVisible(hwnd) && parksEarly(hwnd)) parkEarly(hwnd);
 		if (GetAncestor(hwnd, GA_ROOT) != hwnd || !coversEarly(hwnd)) return;
 	}
 

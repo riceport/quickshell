@@ -272,6 +272,15 @@ void setFrame(HWND hwnd, const QRect& target, bool tiled = false, const QMargins
 	);
 }
 
+QSize minimumRawSize(HWND hwnd) {
+	MINMAXINFO info {};
+	DWORD_PTR result = 0;
+	if (SendMessageTimeoutW(hwnd, WM_GETMINMAXINFO, 0, reinterpret_cast<LPARAM>(&info), SMTO_ABORTIFHUNG, 50, &result)
+	    == 0)
+		return {};
+	return {info.ptMinTrackSize.x, info.ptMinTrackSize.y};
+}
+
 void setRawRect(HWND hwnd, const QRect& rect, bool wait = false) {
 	SetWindowPos(
 	    hwnd,
@@ -2824,6 +2833,19 @@ void TilingManager::place(Managed& m, const QRect& tile) {
 		m.verifying = false;
 		return;
 	}
+	if (m.override != Override::Tile && !Scratchpad::holds(m.window)) {
+		const auto minimum = minimumRawSize(m.window->hwnd());
+		const auto raw = rawFor(m.window->hwnd(), tile);
+		if (minimum.width() > raw.width() + EDGE_TOLERANCE || minimum.height() > raw.height() + EDGE_TOLERANCE) {
+			qCInfo(logTiling) << "Window" << m.window->addressHex() << m.window->appId() << "needs" << minimum
+			                  << "and doesn't fit its tile" << tile << "; it floats.";
+			m.autoFloat = true;
+			m.override = Override::None;
+			m.verifying = false;
+			this->markWindow(m.window);
+			return;
+		}
+	}
 	auto frame = this->managedFrame(m);
 	this->updateTinyCorners(m, frame);
 	const auto refreshNativeFrame = this->needsNativeFrameRefresh(m);
@@ -3121,7 +3143,7 @@ void TilingManager::restoreFloating(Managed& m, bool besideTile) {
 
 	if (besideTile) {
 		const auto area = this->floatArea(m.window, raw);
-		const auto frame = frameFor(hwnd, floatingRect(raw, floatSizeOf(hwnd), area));
+		const auto frame = frameFor(hwnd, floatingRect(m.autoFloat ? area : raw, floatSizeOf(hwnd), area));
 		this->floatTo(m, rawFor(hwnd, clampInto(frame, area)));
 		return;
 	}

@@ -2550,7 +2550,9 @@ bool TilingManager::dwindlePlan(
 	for (auto* m: this->sceneFloats(layout)) {
 		auto* hwnd = m->window->hwnd();
 		if (!IsWindowVisible(hwnd)) continue;
-		if (!layout->special && (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0) continue;
+		if (!layout->special && (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0
+		    && !floatsAboveTiles(hwnd))
+			continue;
 		const auto goal = this->floatGoal(*m, layout);
 		const auto leaving = !m->fullscreen() && m->fullscreenLookPending;
 		const auto radius = m->fullscreen() ? std::optional(0.0f) : leaving ? m->fullscreenTileRadius : std::nullopt;
@@ -5102,7 +5104,7 @@ void TilingManager::placeFloat(TrackedWindow* window, const QRect& frame) {
 		auto& m = found->second;
 		auto* home = this->floats(m) ? this->floatHome(m, true) : nullptr;
 		if (home != nullptr && this->sceneShows(home, this->desktops->currentIndex())) {
-			dropTopmost(m);
+			if (!floatsAboveTiles(hwnd)) dropTopmost(m);
 			m.floatFrame = frame;
 			this->sendFloat(m);
 			return;

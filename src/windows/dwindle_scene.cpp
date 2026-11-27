@@ -1615,7 +1615,8 @@ QList<HWND> Scene::floatingWindows(HWND cover) const {
 		const auto tile = this->tiles.find(hwnd);
 		if (tile != this->tiles.end() && !tile->second->floating && hwnd != cover) continue;
 		if (!IsWindowVisible(hwnd) || IsIconic(hwnd) || IsZoomed(hwnd) || cloaked(hwnd)) continue;
-		if (!special && (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0) continue;
+		if (!special && (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0 && !floatsAboveTiles(hwnd))
+			continue;
 		auto* window = tracker->windowFor(hwnd);
 		if (special != Scratchpad::holds(window)) continue;
 		auto* owner = GetWindow(hwnd, GW_OWNER);
@@ -1727,12 +1728,23 @@ bool Scene::raise() {
 	this->keepBarAbove();
 	auto panels = WinPanelWindow::aboveWindowHandles();
 	auto above = HWND_TOPMOST;
+	auto underTile = false;
 	for (auto* hwnd = GetTopWindow(nullptr); hwnd != nullptr; hwnd = GetWindow(hwnd, GW_HWNDNEXT)) {
 		if ((GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) == 0) continue;
-		if (panels.contains(hwnd) || this->staysAbove(hwnd)) above = hwnd;
+		if (this->tiles.contains(hwnd)) underTile = true;
+		if (panels.contains(hwnd) || (!underTile && this->staysAbove(hwnd))) above = hwnd;
 	}
 	auto shown = SetWindowPos(this->host, above, 0, 0, 0, 0,
 	                          SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW) != FALSE;
+	if (shown) {
+		QList<HWND> lifted;
+		for (auto* over = GetWindow(this->host, GW_HWNDPREV); over != nullptr; over = GetWindow(over, GW_HWNDPREV)) {
+			if (this->tiles.contains(over) && floatsAboveTiles(over)) lifted.append(over);
+		}
+		for (auto* hwnd: std::as_const(lifted)) {
+			SetWindowPos(hwnd, this->host, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+		}
+	}
 	if (shown) InactiveDim::instance()->stepAside();
 	return shown;
 }

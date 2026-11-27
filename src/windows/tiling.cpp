@@ -1166,6 +1166,7 @@ bool TilingManager::start() {
 		this->markAll();
 	}));
 	c.append(QObject::connect(Scratchpad::instance(), &Scratchpad::shownChanged, this, [this]() {
+		this->restackTimer.start();
 		if (Scratchpad::instance()->shown()) {
 			this->warnFullscreenConflict(nullptr, this->desktops->shownIndex());
 			return;
@@ -3027,29 +3028,32 @@ void TilingManager::collectLayers(
 
 void TilingManager::syncFloatTopmost() {
 	auto* under = lowestTopPanel();
+	const auto special = Scratchpad::instance()->shown();
 	for (const auto& [window, m]: this->managed) {
 		auto* hwnd = window->hwnd();
 		const auto wanted = this->floatsFreely(window) && !window->minimized() && !Scratchpad::holds(window)
-		                 && !m.focusMaximized() && !window->maximized() && IsWindowVisible(hwnd);
+		                 && !m.focusMaximized() && !window->maximized() && IsWindowVisible(hwnd) && !special;
 		if (wanted) raiseFloat(hwnd, under);
 		else lowerFloat(hwnd);
 	}
 	struct Own {
 		HWND under;
 		const TilingManager* tiling;
+		bool special;
 		QSet<HWND> loose;
 	};
-	auto own = Own {.under = under, .tiling = this, .loose = {}};
+	auto own = Own {.under = under, .tiling = this, .special = special, .loose = {}};
 	EnumWindows(
 	    [](HWND hwnd, LPARAM param) -> BOOL {
 		    auto* own = reinterpret_cast<Own*>(param);
 		    if (IsWindowVisible(hwnd) && !IsIconic(hwnd) && isOwnProcessWindow(hwnd) && ownAppWindow(hwnd)) {
-			    raiseFloat(hwnd, own->under);
+			    if (own->special) lowerFloat(hwnd);
+			    else raiseFloat(hwnd, own->under);
 			    return TRUE;
 		    }
 		    auto* window = own->tiling->tracker->windowFor(hwnd);
 		    if (window != nullptr && (own->tiling->managed.contains(window) || Scratchpad::holds(window))) return TRUE;
-		    if (!looseFloating(hwnd)) return TRUE;
+		    if (own->special || !looseFloating(hwnd)) return TRUE;
 		    own->loose.insert(hwnd);
 		    raiseFloat(hwnd, own->under);
 		    return TRUE;
@@ -3060,7 +3064,7 @@ void TilingManager::syncFloatTopmost() {
 		if (!own.loose.contains(hwnd) && IsWindow(hwnd)) lowerFloat(hwnd);
 	}
 	this->looseFloats = own.loose;
-	tuckFloatsUnder(under);
+	if (!special) tuckFloatsUnder(under);
 }
 
 void TilingManager::restack() {

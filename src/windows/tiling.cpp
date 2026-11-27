@@ -450,6 +450,18 @@ void raiseFloat(HWND hwnd, HWND under) {
 	             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS);
 }
 
+void tuckFloatsUnder(HWND under) {
+	if (under == nullptr) return;
+	QList<HWND> above;
+	for (auto* hwnd = GetTopWindow(nullptr); hwnd != nullptr && hwnd != under; hwnd = GetWindow(hwnd, GW_HWNDNEXT)) {
+		if (GetPropW(hwnd, FLOAT_TOPMOST_PROP) != nullptr) above.append(hwnd);
+	}
+	for (auto i = above.size() - 1; i >= 0; i--) {
+		SetWindowPos(above[i], under, 0, 0, 0, 0,
+		             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS);
+	}
+}
+
 void lowerFloat(HWND hwnd) {
 	if (RemovePropW(hwnd, FLOAT_TOPMOST_PROP) == nullptr) return;
 	SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0,
@@ -3026,6 +3038,7 @@ void TilingManager::syncFloatTopmost() {
 		if (!own.loose.contains(hwnd) && IsWindow(hwnd)) lowerFloat(hwnd);
 	}
 	this->looseFloats = own.loose;
+	tuckFloatsUnder(under);
 }
 
 void TilingManager::restack() {
@@ -3822,6 +3835,7 @@ void TilingManager::onMoveSizeEnded(TrackedWindow* window) {
 		if (!this->insertAtCursor(m, desktop, cursorPos())) this->markWindow(window);
 		return;
 	}
+	this->restackTimer.start();
 	if (window != this->dragging) return;
 	this->dragging = nullptr;
 	const auto origin = std::exchange(this->dragOrigin, QRect());

@@ -29,6 +29,7 @@
 #include <qvariant.h>
 
 #include "../core/generation.hpp"
+#include "../core/paths.hpp"
 #include "../core/instanceinfo.hpp"
 #include "../core/rootwrapper.hpp"
 #include "../io/ipchandler.hpp"
@@ -587,7 +588,8 @@ void HotkeyManager::reload() {
 QString HotkeyManager::userFilePath() const {
 	if (this->userFile.isEmpty()) return QString();
 	if (!QDir::isRelativePath(this->userFile)) return this->userFile;
-	auto base = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
+	auto base = QsPaths::windowsRoot();
+	if (base.isEmpty()) base = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
 	if (base.isEmpty()) return QString();
 	return base + '/' + this->userFile;
 }

@@ -128,6 +128,11 @@ endif()
 
 # pipewire defines these, breaking PCH
 add_compile_definitions(_REENTRANT)
+
+if (WIN32)
+	set(QS_WINDOWS_ROOT "" CACHE STRING "Folder under %LOCALAPPDATA% that holds the shell, its state, cache and logs (empty: Quickshell's usual locations)")
+	add_compile_definitions(QS_WINDOWS_ROOT="${QS_WINDOWS_ROOT}")
+endif()
 if (NOT MSVC OR CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
 	add_compile_options(-fno-strict-overflow)
 endif()

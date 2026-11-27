@@ -80,6 +80,8 @@ QList<QString> configBaseDirs() {
 		dir.append("/quickshell");
 	}
 
+	if (auto root = QsPaths::windowsRoot(); !root.isEmpty()) configDirs.prepend(root);
+
 	return configDirs;
 }
 

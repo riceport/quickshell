@@ -28,6 +28,7 @@
 #include <qloggingcategory.h>
 
 #include "../../core/logcat.hpp"
+#include "../../core/paths.hpp"
 
 namespace qs::windows::sys {
 
@@ -71,6 +72,7 @@ constexpr int LOCK_SALT_BYTES = 16;
 constexpr int LOCK_HASH_BYTES = 32;
 
 QString lockPasswordPath() {
+	if (auto root = QsPaths::windowsRoot(); !root.isEmpty()) return root + QStringLiteral("/state/lock-password");
 	return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
 	     + QStringLiteral("/illogical-impulse/lock-password");
 }

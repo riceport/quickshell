@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/riceport/riceport/main/assets/riceport-tile-black.svg" alt="Riceport" width="110">
+</p>
+
 # Quickshell for Riceport
 
 [Quickshell](https://quickshell.outfoxxed.me) with a native Windows backend, used by [Riceport](https://github.com/riceport/riceport) to run Linux Quickshell rices on Windows 10 and 11.

@@ -172,7 +172,9 @@ int main(int argc, char** argv) {
 	}
 #endif
 
-	QCoreApplication::setApplicationName("quickshell");
+	QCoreApplication::setApplicationName(
+	    QsPaths::windowsRoot().isEmpty() ? QStringLiteral("quickshell") : QStringLiteral(QS_WINDOWS_ROOT)
+	);
 
 #if CRASH_HANDLER && !defined(_WIN32)
 	qsCheckCrash(argc, argv);

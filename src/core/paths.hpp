@@ -28,6 +28,7 @@ public:
 	    QString cacheOverride
 	);
 	static QDir crashDir(const QString& id);
+	static QString windowsRoot();
 	static QString basePath(const QString& id);
 	static QString ipcPath(const QString& id);
 	static QString resolveRunLink(const QString& path);

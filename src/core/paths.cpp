@@ -68,8 +68,22 @@ void QsPaths::init(
 	instance->shellCacheOverride = std::move(cacheOverride);
 }
 
+QString QsPaths::windowsRoot() {
+#ifdef _WIN32
+	constexpr auto* name = QS_WINDOWS_ROOT;
+	if (name[0] == 0) return QString();
+	auto local = QDir::fromNativeSeparators(qEnvironmentVariable("LOCALAPPDATA"));
+	if (local.isEmpty()) return QString();
+	return QDir(local).filePath(QString::fromUtf8(name));
+#else
+	return QString();
+#endif
+}
+
 QDir QsPaths::crashDir(const QString& id) {
-	auto dir = QDir(QStandardPaths::writableLocation(QStandardPaths::CacheLocation));
+	auto root = QsPaths::windowsRoot();
+	auto dir = root.isEmpty() ? QDir(QStandardPaths::writableLocation(QStandardPaths::CacheLocation))
+	                          : QDir(QDir(root).filePath("logs"));
 	dir = QDir(dir.filePath("crashes"));
 	dir = QDir(dir.filePath(id));
 
@@ -107,8 +121,13 @@ QString QsPaths::resolveRunLink(const QString& path) {
 QDir* QsPaths::baseRunDir() {
 	if (this->baseRunState == DirState::Unknown) {
 #ifdef _WIN32
-		auto runtimeDir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
-		this->mBaseRunDir = QDir(QDir(runtimeDir).filePath("run"));
+		auto root = QsPaths::windowsRoot();
+		if (root.isEmpty()) {
+			auto runtimeDir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+			this->mBaseRunDir = QDir(QDir(runtimeDir).filePath("run"));
+		} else {
+			this->mBaseRunDir = QDir(QDir(root).filePath("logs"));
+		}
 #else
 		auto runtimeDir = qEnvironmentVariable("XDG_RUNTIME_DIR");
 		if (runtimeDir.isEmpty()) {
@@ -288,7 +307,9 @@ void QsPaths::linkPathDir() {
 QDir QsPaths::shellDataDir() {
 	if (this->shellDataState == DirState::Unknown) {
 		QDir dir;
-		if (this->shellDataOverride.isEmpty()) {
+		if (this->shellDataOverride.isEmpty() && !QsPaths::windowsRoot().isEmpty()) {
+			dir = QDir(QDir(QsPaths::windowsRoot()).filePath("state"));
+		} else if (this->shellDataOverride.isEmpty()) {
 			dir = QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
 			dir = QDir(dir.filePath("by-shell"));
 			dir = QDir(dir.filePath(this->shellId));
@@ -333,7 +354,9 @@ QDir QsPaths::shellStateDir() {
 		}
 #else
 		QDir dir;
-		if (this->shellStateOverride.isEmpty()) {
+		if (this->shellStateOverride.isEmpty() && !QsPaths::windowsRoot().isEmpty()) {
+			dir = QDir(QDir(QsPaths::windowsRoot()).filePath("state"));
+		} else if (this->shellStateOverride.isEmpty()) {
 			dir = QDir(QStandardPaths::writableLocation(QStandardPaths::StateLocation));
 			dir = QDir(dir.filePath("by-shell"));
 			dir = QDir(dir.filePath(this->shellId));
@@ -362,7 +385,9 @@ QDir QsPaths::shellStateDir() {
 QDir QsPaths::shellCacheDir() {
 	if (this->shellCacheState == DirState::Unknown) {
 		QDir dir;
-		if (this->shellCacheOverride.isEmpty()) {
+		if (this->shellCacheOverride.isEmpty() && !QsPaths::windowsRoot().isEmpty()) {
+			dir = QDir(QDir(QsPaths::windowsRoot()).filePath("cache"));
+		} else if (this->shellCacheOverride.isEmpty()) {
 			dir = QDir(QStandardPaths::writableLocation(QStandardPaths::CacheLocation));
 			dir = QDir(dir.filePath("by-shell"));
 			dir = QDir(dir.filePath(this->shellId));

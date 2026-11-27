@@ -28,6 +28,7 @@
 #include "../../core/backgroundpool.hpp"
 #include "../../core/instanceinfo.hpp"
 #include "../../core/logcat.hpp"
+#include "../../core/paths.hpp"
 #include "../services/message_window.hpp"
 
 namespace qs::windows::sys {
@@ -44,6 +45,7 @@ constexpr int WRITE_ATTEMPTS = 5;
 constexpr DWORD OPEN_RETRY_MS = 10;
 
 QString cacheRoot() {
+	if (auto root = QsPaths::windowsRoot(); !root.isEmpty()) return root + QStringLiteral("/cache/clipboard");
 	return QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation)
 	     + QStringLiteral("/quickshell/clipboard");
 }

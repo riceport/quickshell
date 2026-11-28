@@ -514,11 +514,17 @@ tiling::CenterMode centerModeOf(const QString& value) {
 
 bool floatsAboveTiles(HWND hwnd) { return GetPropW(hwnd, FLOAT_TOPMOST_PROP) != nullptr; }
 
-static void markNoMinimum(HWND hwnd) {
+static void markNoMinimum(HWND hwnd, const QRect& raw) {
 	SetPropW(hwnd, NO_MINIMUM_PROP, reinterpret_cast<HANDLE>(1)); // NOLINT(performance-no-int-to-ptr)
+	SetPropW(hwnd, L"qs.tw", reinterpret_cast<HANDLE>(static_cast<INT_PTR>(std::max(1, raw.width()))));  // NOLINT(performance-no-int-to-ptr)
+	SetPropW(hwnd, L"qs.th", reinterpret_cast<HANDLE>(static_cast<INT_PTR>(std::max(1, raw.height())))); // NOLINT(performance-no-int-to-ptr)
 }
 
-static void clearNoMinimum(HWND hwnd) { RemovePropW(hwnd, NO_MINIMUM_PROP); }
+static void clearNoMinimum(HWND hwnd) {
+	RemovePropW(hwnd, NO_MINIMUM_PROP);
+	RemovePropW(hwnd, L"qs.tw");
+	RemovePropW(hwnd, L"qs.th");
+}
 
 TilingManager* TilingManager::instance() {
 	static auto* instance = new TilingManager(); // NOLINT
@@ -2855,7 +2861,7 @@ void TilingManager::place(Managed& m, const QRect& tile) {
 		m.verifying = false;
 		return;
 	}
-	markNoMinimum(m.window->hwnd());
+	markNoMinimum(m.window->hwnd(), rawFor(m.window->hwnd(), tile));
 	if (m.override != Override::Tile && !Scratchpad::holds(m.window)) {
 		const auto minimum = minimumRawSize(m.window->hwnd());
 		const auto raw = rawFor(m.window->hwnd(), tile);

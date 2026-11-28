@@ -110,6 +110,19 @@ void subclass(HWND hwnd) {
 	SetWindowSubclass(hwnd, &subclassProc, SUBCLASS_ID, 0);
 }
 
+void keepTileSize(HWND hwnd, WINDOWPOS* pos) {
+	if ((pos->flags & SWP_NOSIZE) != 0 || InSendMessage() != FALSE || GetPropW(hwnd, PROP_NO_MINIMUM) == nullptr) return;
+	if (IsZoomed(hwnd) != FALSE || IsIconic(hwnd) != FALSE) return;
+	const auto width = static_cast<int>(reinterpret_cast<INT_PTR>(GetPropW(hwnd, L"qs.tw")));  // NOLINT
+	const auto height = static_cast<int>(reinterpret_cast<INT_PTR>(GetPropW(hwnd, L"qs.th"))); // NOLINT
+	if (width <= 0 || height <= 0 || (pos->cx <= width + 2 && pos->cy <= height + 2)) return;
+	MONITORINFO info {.cbSize = sizeof(MONITORINFO)};
+	if (GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &info)
+	    && pos->cx >= info.rcMonitor.right - info.rcMonitor.left && pos->cy >= info.rcMonitor.bottom - info.rcMonitor.top)
+		return;
+	pos->flags |= SWP_NOSIZE;
+}
+
 void onPosChanging(HWND hwnd, const WINDOWPOS* pos) {
 	if ((pos->flags & SWP_SHOWWINDOW) == 0 || IsWindowVisible(hwnd)) return;
 	if (GetPropW(hwnd, PROP_PARKED) != nullptr || !qualifies(hwnd)) return;
@@ -140,6 +153,9 @@ __declspec(dllexport) LRESULT CALLBACK qsParkCallWndProc(int code, WPARAM wParam
 	if (code == HC_ACTION && !inertHere()) {
 		const auto* cwp = reinterpret_cast<const CWPSTRUCT*>(lParam); // NOLINT
 		if (cwp->message == WM_GETMINMAXINFO || cwp->message == WM_WINDOWPOSCHANGING) subclass(cwp->hwnd);
+		if (cwp->message == WM_WINDOWPOSCHANGING && cwp->lParam != 0) {
+			keepTileSize(cwp->hwnd, reinterpret_cast<WINDOWPOS*>(cwp->lParam)); // NOLINT
+		}
 		if (gEnabled != 0 && cwp->lParam != 0) {
 			const auto* pos = reinterpret_cast<const WINDOWPOS*>(cwp->lParam); // NOLINT
 			if (cwp->message == WM_WINDOWPOSCHANGING) onPosChanging(cwp->hwnd, pos);

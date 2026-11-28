@@ -400,6 +400,8 @@ struct Tile: AnimatedFrame {
 	ComPtr<IDCompositionVisual> placeholder;
 	ComPtr<IDCompositionVisual> closeSource;
 	qint64 closeSourceUntil = 0;
+	// Shows the picture taken when this window was hidden, until the window takes its place.
+	ComPtr<IDCompositionVisual> hiddenSource;
 	ComPtr<IDCompositionVisual> retained;
 	QSize retainedSize;
 	float retainedLevel = 0.0f;
@@ -475,6 +477,34 @@ struct CachedCloseFrame {
 	DWORD pid;
 	CloseFrame frame;
 };
+
+// The last close picture of windows that were hidden rather than destroyed (closed to the
+// tray). Chromium apps paint nothing while their window is off screen, so when one is shown
+// again its opening animation shows this picture instead of an empty tile.
+constexpr std::size_t MaxHiddenFrames = 6;
+std::vector<std::pair<HWND, CachedCloseFrame>> gHiddenFrames; // NOLINT
+
+DWORD processOf(HWND window) {
+	DWORD pid = 0;
+	GetWindowThreadProcessId(window, &pid);
+	return pid;
+}
+
+void rememberHiddenFrame(HWND window, const CloseFrame& frame) {
+	std::erase_if(gHiddenFrames, [window](const auto& entry) { return entry.first == window || !IsWindow(entry.first); });
+	if (frame.pixels.isNull()) return;
+	if (gHiddenFrames.size() >= MaxHiddenFrames) gHiddenFrames.erase(gHiddenFrames.begin());
+	gHiddenFrames.emplace_back(window, CachedCloseFrame {processOf(window), frame});
+}
+
+std::optional<CloseFrame> takeHiddenFrame(HWND window) {
+	auto found = std::ranges::find_if(gHiddenFrames, [window](const auto& entry) { return entry.first == window; });
+	if (found == gHiddenFrames.end()) return std::nullopt;
+	auto entry = std::move(found->second);
+	gHiddenFrames.erase(found);
+	if (entry.pid != processOf(window)) return std::nullopt;
+	return std::move(entry.frame);
+}
 
 struct CloseCache {
 	std::mutex mutex;
@@ -967,7 +997,25 @@ bool Scene::addTile(Tile& tile, const DwindleTile& placement, const QImage& befo
 		this->retain(tile, placement, before, this->beforeDimmed);
 		return this->setTileContent(tile, tile.liveFrame.Get());
 	}
-	return this->awaitSize(tile);
+	if (!this->awaitSize(tile)) return false;
+	if (auto hidden = takeHiddenFrame(placement.window)) {
+		const auto& pixels = hidden->pixels;
+		if (std::abs(pixels.width() - placement.target.width()) <= 4
+		    && std::abs(pixels.height() - placement.target.height()) <= 4)
+		{
+			auto surface = this->upload(pixels);
+			if (surface != nullptr && SUCCEEDED(this->device->CreateVisual(tile.hiddenSource.GetAddressOf()))
+			    && SUCCEEDED(tile.hiddenSource->SetContent(surface.Get()))
+			    && this->setTileContent(tile, tile.hiddenSource.Get()))
+			{
+				qCDebug(logDwindleScene) << "Opening" << placement.window << "with its picture from when it was hidden";
+				return true;
+			}
+			tile.hiddenSource.Reset();
+			return this->attachPlaceholder(tile);
+		}
+	}
+	return true;
 }
 
 bool Scene::awaitSize(Tile& tile) {
@@ -1186,6 +1234,7 @@ void Scene::snapshotClose(HWND window) {
 		qCDebug(logDwindleScene) << "Dwindle close captured" << window << "uncovered" << uncovered;
 	}
 
+	rememberHiddenFrame(window, CloseFrame {pixels, bounds, radius, now});
 	this->closeFrames.insert_or_assign(window, CloseFrame {std::move(pixels), bounds, radius, now});
 	this->closeExpiry.start(static_cast<int>(CloseFrameLifetime * 1000));
 }
@@ -1930,6 +1979,7 @@ void Scene::refresh() {
 			return size.width() >= moving.width() - 1 && size.height() >= moving.height() - 1;
 		};
 		if (tile->waitingForSize) {
+			if (tile->hiddenSource != nullptr) continue;
 			const auto animationStart = std::max(tile->popStart, tile->start);
 			if (tile->fadingIn && now - animationStart < Duration * frequency()) continue;
 			const auto size = tile->liveSize;
@@ -1950,6 +2000,8 @@ void Scene::refresh() {
 void Scene::release() {
 	if (this->released) return;
 	this->released = true;
+	// The real windows take over now; a hidden window shown again paints once it is on screen.
+	for (auto& [hwnd, tile]: this->tiles) tile->hiddenSource.Reset();
 	this->occlusionStarted = 0;
 	for (auto& [hwnd, tile]: this->tiles) tile->occlusionRequested = 0;
 	if (diagnosticsEnabled()) qCDebug(logDwindleScene) << "Dwindle handoff" << this->tiles.size();
@@ -2198,6 +2250,7 @@ void DwindleScene::prepareClose(HMONITOR monitor, const QRect& work, HWND window
 		}
 	}
 	if (snapshot.pixels.isNull() && !removed) return;
+	if (removed && IsWindow(window) && !IsWindowVisible(window)) rememberHiddenFrame(window, snapshot);
 
 	const auto viewport = sceneViewport(monitor, work);
 	const auto known = scenes().find(monitor);

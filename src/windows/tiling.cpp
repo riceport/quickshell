@@ -1362,6 +1362,9 @@ void TilingManager::unmanage(TrackedWindow* window) {
 		}
 	}
 	this->takeOut(iter->second);
+	// A window hidden to the tray keeps existing; it shouldn't stay above everything because
+	// it floated here, or it would come back as an always-on-top window the next time.
+	if (IsWindow(hwnd) && !IsWindowVisible(hwnd)) lowerFloat(hwnd);
 	if (closing) this->syncTimer.start(0);
 	if (iter->second.offscreen) forgetParked(window->hwnd());
 	this->managed.erase(iter);
@@ -1981,7 +1984,8 @@ void TilingManager::cacheNextCloseFrame() {
 			if (m.mode != TileMode::Normal || m.floatMoving || m.staged()
 			    || (special ? this->mSpecialOffset != 0 || this->mSpecialShifting
 			                : window->desktop() != this->desktops->shownIndex()
-			                      || (GetWindowLongPtrW(window->hwnd(), GWL_EXSTYLE) & WS_EX_TOPMOST) != 0)
+			                      || ((GetWindowLongPtrW(window->hwnd(), GWL_EXSTYLE) & WS_EX_TOPMOST) != 0
+			                          && !floatsAboveTiles(window->hwnd())))
 			    || DwindleScene::presenting(monitorForScreen(window->screen())))
 				continue;
 			if (DwindleScene::cacheCloseFrame(window->hwnd(), this->managedFrame(m))) return;
@@ -2258,11 +2262,13 @@ bool TilingManager::openFloat(Managed& m) {
 	if (home == nullptr
 	    || !this->sceneShows(home, this->desktops->currentIndex()))
 		return false;
+	const auto reshown = takeReshown(hwnd);
 	auto raw = takeEarlyPark(hwnd);
 	if (raw.isEmpty()) return false;
 	const auto rects = monitorRects(monitorForScreen(home->screen));
 	if (rects.valid) {
-		raw.moveCenter(rects.work.center());
+		// A window back from the tray returns where it was; a new one opens centered.
+		if (!reshown) raw.moveCenter(rects.work.center());
 		raw = clampInto(raw, rects.work);
 	}
 	rememberParked(hwnd, raw);
@@ -2282,7 +2288,8 @@ void TilingManager::prepareFloatClose(Managed& m) {
 	auto* home = this->floatHome(m, true);
 	if (home == nullptr || m.fullscreen() || m.staged()
 	    || !this->sceneShows(home, this->desktops->currentIndex())
-	    || (!home->special && (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0))
+	    || (!home->special && (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0
+	        && !floatsAboveTiles(hwnd)))
 		return;
 	auto* monitor = monitorForScreen(home->screen);
 	const auto rects = monitorRects(monitor);

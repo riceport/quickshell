@@ -1,7 +1,9 @@
 #include "window_tracker.hpp"
 #include "elevated_helper/client.hpp"
+#include <algorithm>
 #include <atomic>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <unordered_set>
@@ -68,6 +70,12 @@ std::atomic<bool> gParkNew = false;                             // NOLINT
 std::mutex gParkMutex;                                          // NOLINT
 std::unordered_map<HWND, std::pair<RECT, qint64>> gEarlyParked; // NOLINT
 std::atomic<int> gEarlyParkCount = 0;                           // NOLINT
+// Windows an app hid (closed to the tray) while they were tracked, moved off screen with the
+// rect they had. Showing one again goes through the early park like a new window, so it opens
+// with the animation instead of appearing at once where it was hidden.
+std::unordered_map<HWND, RECT> gHiddenParked; // NOLINT
+std::unordered_set<HWND> gReshown;              // NOLINT
+constexpr int HIDDEN_PARK_DELAY_MS = 500;
 constexpr qint64 EARLY_PARK_MS = 1000;
 constexpr qint64 EARLY_PARK_SAFETY_MS = 5000;
 
@@ -176,6 +184,41 @@ void CALLBACK queueEvent(
 	if (idObject != OBJID_WINDOW || idChild != CHILDID_SELF || hwnd == nullptr) return;
 
 	if (event == EVENT_OBJECT_LOCATIONCHANGE && gEarlyParkCount.load() > 0) parkEarly(hwnd, true);
+	if (event == EVENT_OBJECT_DESTROY || event == EVENT_OBJECT_SHOW) {
+		std::optional<RECT> putBackRect;
+		auto repark = false;
+		{
+			auto lock = std::lock_guard(gParkMutex);
+			auto found = gHiddenParked.find(hwnd);
+			if (found != gHiddenParked.end()) {
+				if (event == EVENT_OBJECT_SHOW) {
+					if (gParkNew.load()) {
+						gEarlyParked[hwnd] = {found->second, static_cast<qint64>(GetTickCount64())};
+						gEarlyParkCount.store(static_cast<int>(gEarlyParked.size()));
+						gReshown.insert(hwnd);
+						repark = true;
+					} else {
+						putBackRect = found->second;
+					}
+				}
+				gHiddenParked.erase(found);
+			}
+		}
+		if (putBackRect) putBack(hwnd, *putBackRect);
+		// Apps often move the window back to where they want it right before showing it.
+		RECT now {};
+		if (repark && GetWindowRect(hwnd, &now) && now.top < parkedTop() - 50) {
+			elevated::setWindowPos(
+			    hwnd,
+			    nullptr,
+			    now.left,
+			    parkedTop(),
+			    0,
+			    0,
+			    SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS
+			);
+		}
+	}
 	if (event == EVENT_OBJECT_CREATE) {
 		if (GetAncestor(hwnd, GA_ROOT) == hwnd && IsWindowVisible(hwnd) && parksEarly(hwnd)) parkEarly(hwnd);
 		if (GetAncestor(hwnd, GA_ROOT) != hwnd || !coversEarly(hwnd)) return;
@@ -680,7 +723,39 @@ WindowTracker::WindowTracker() {
 
 WindowTracker::~WindowTracker() = default;
 
+// A hidden window parked by a previous run that ended without putting it back (a crash or a
+// killed process) would show off screen the next time its app shows it. Parked windows sit
+// exactly at parkedTop(), so bring those back onto the main monitor.
+static void recoverParkedWindows() {
+	EnumWindows(
+	    [](HWND hwnd, LPARAM) -> BOOL {
+		    RECT rect {};
+		    if (IsWindowVisible(hwnd) || !coversEarly(hwnd) || !GetWindowRect(hwnd, &rect)
+		        || rect.top != parkedTop())
+			    return TRUE;
+		    MONITORINFO info {.cbSize = sizeof(MONITORINFO)};
+		    if (!GetMonitorInfoW(MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY), &info)) return TRUE;
+		    const auto& work = info.rcWork;
+		    const auto width = std::min(rect.right - rect.left, work.right - work.left);
+		    const auto height = std::min(rect.bottom - rect.top, work.bottom - work.top);
+		    qCDebug(logTracker) << "Bringing back hidden window" << hwnd << "left parked by a previous run";
+		    elevated::setWindowPos(
+		        hwnd,
+		        nullptr,
+		        work.left + (work.right - work.left - width) / 2,
+		        work.top + (work.bottom - work.top - height) / 2,
+		        0,
+		        0,
+		        SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS
+		    );
+		    return TRUE;
+	    },
+	    0
+	);
+}
+
 void WindowTracker::startEventThread() {
+	recoverParkedWindows();
 	WNDCLASSW wndClass {};
 	wndClass.lpfnWndProc = &eventWindowProc;
 	wndClass.hInstance = GetModuleHandleW(nullptr);
@@ -717,6 +792,7 @@ void claimEarlyPark(HWND hwnd) {
 	if (gEarlyParkCount.load() == 0) return;
 	auto lock = std::lock_guard(gParkMutex);
 	gEarlyParked.erase(hwnd);
+	gReshown.erase(hwnd);
 	gEarlyParkCount.store(static_cast<int>(gEarlyParked.size()));
 }
 
@@ -729,6 +805,11 @@ QRect takeEarlyPark(HWND hwnd) {
 	gEarlyParked.erase(found);
 	gEarlyParkCount.store(static_cast<int>(gEarlyParked.size()));
 	return {rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top};
+}
+
+bool takeReshown(HWND hwnd) {
+	auto lock = std::lock_guard(gParkMutex);
+	return gReshown.erase(hwnd) != 0;
 }
 
 bool isEarlyParked(HWND hwnd) {
@@ -756,7 +837,10 @@ void releaseEarlyParks() {
 	{
 		auto lock = std::lock_guard(gParkMutex);
 		for (const auto& [hwnd, entry]: gEarlyParked) parked.emplace_back(hwnd, entry.first);
+		for (const auto& [hwnd, rect]: gHiddenParked) parked.emplace_back(hwnd, rect);
 		gEarlyParked.clear();
+		gHiddenParked.clear();
+		gReshown.clear();
 		gEarlyParkCount.store(0);
 	}
 	for (const auto& [hwnd, rect]: parked) putBack(hwnd, rect);
@@ -988,6 +1072,34 @@ void WindowTracker::addWindow(HWND hwnd) {
 
 void WindowTracker::removeWindow(TrackedWindow* window) {
 	qCDebug(logTracker) << "Dropping" << window->addressHex() << window->title();
+
+	auto* hidden = window->hwnd();
+	if (gParkNew.load() && IsWindow(hidden) && !IsWindowVisible(hidden)) {
+		// Wait for the close animation to capture the window, and for tiling to take back its
+		// always-on-top mark if it floated, before moving it.
+		QTimer::singleShot(HIDDEN_PARK_DELAY_MS, this, [this, hidden]() {
+			if (!gParkNew.load() || this->byHwnd.contains(hidden) || !IsWindow(hidden) || IsWindowVisible(hidden)
+			    || !coversEarly(hidden))
+				return;
+			RECT rect {};
+			if (!GetWindowRect(hidden, &rect) || rect.top >= parkedTop() - 50) return;
+			{
+				auto lock = std::lock_guard(gParkMutex);
+				if (gHiddenParked.contains(hidden) || gEarlyParked.contains(hidden)) return;
+				gHiddenParked[hidden] = rect;
+			}
+			qCDebug(logTracker) << "Parking hidden window" << hidden << "until it shows again";
+			elevated::setWindowPos(
+			    hidden,
+			    nullptr,
+			    rect.left,
+			    parkedTop(),
+			    0,
+			    0,
+			    SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS
+			);
+		});
+	}
 
 	this->mWindows.removeOne(window);
 	this->byHwnd.remove(window->hwnd());

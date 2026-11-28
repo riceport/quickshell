@@ -396,6 +396,8 @@ private:
 	void drop(Managed& m, const QPoint& cursor);
 	bool insertAtCursor(Managed& m, const GUID& desktop, const QPoint& cursor);
 	void giveUp(Managed& m, const QRect& frame);
+	void tuckUnderNeighbours(const Managed& m, const QRect& frame);
+	void tuckClippedTiles();
 	void markAll();
 
 	[[nodiscard]] Managed* tiledActive();

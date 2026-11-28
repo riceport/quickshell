@@ -273,15 +273,6 @@ void setFrame(HWND hwnd, const QRect& target, bool tiled = false, const QMargins
 	);
 }
 
-QSize minimumRawSize(HWND hwnd) {
-	MINMAXINFO info {};
-	DWORD_PTR result = 0;
-	if (SendMessageTimeoutW(hwnd, WM_GETMINMAXINFO, 0, reinterpret_cast<LPARAM>(&info), SMTO_ABORTIFHUNG, 50, &result)
-	    == 0)
-		return {};
-	return {info.ptMinTrackSize.x, info.ptMinTrackSize.y};
-}
-
 void setRawRect(HWND hwnd, const QRect& rect, bool wait = false) {
 	elevated::setWindowPos(
 	    hwnd,
@@ -491,6 +482,28 @@ QSize floatSizeOf(HWND hwnd) {
 	return {static_cast<int>(packed >> 16), static_cast<int>(packed & 0xffff)};
 }
 
+bool dwmClipsOversizedTiles() {
+	static const auto flag = QDir(QString::fromLocal8Bit(qgetenv("LOCALAPPDATA"))).filePath(QStringLiteral("Riceport/dwm-clip-test"));
+	return QFileInfo::exists(flag);
+}
+
+constexpr const wchar_t* CLIPPED_PROP = L"qs.clipped";
+
+void refreshDwmClip(HWND hwnd) {
+	auto current = DWM_WINDOW_CORNER_PREFERENCE {};
+	if (FAILED(DwmGetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &current, sizeof(current)))) return;
+	auto other = current == DWMWCP_ROUND ? DWMWCP_ROUNDSMALL : DWMWCP_ROUND;
+	DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &other, sizeof(other));
+	DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &current, sizeof(current));
+}
+
+bool isAbove(HWND upper, HWND lower) {
+	for (auto* hwnd = GetWindow(upper, GW_HWNDNEXT); hwnd != nullptr; hwnd = GetWindow(hwnd, GW_HWNDNEXT)) {
+		if (hwnd == lower) return true;
+	}
+	return false;
+}
+
 bool onAnyMonitor(const QRect& rect) {
 	auto native = toRECT(rect);
 	return MonitorFromRect(&native, MONITOR_DEFAULTTONULL) != nullptr;
@@ -524,6 +537,7 @@ static void clearNoMinimum(HWND hwnd) {
 	RemovePropW(hwnd, NO_MINIMUM_PROP);
 	RemovePropW(hwnd, L"qs.tw");
 	RemovePropW(hwnd, L"qs.th");
+	if (RemovePropW(hwnd, CLIPPED_PROP) != nullptr) refreshDwmClip(hwnd);
 }
 
 TilingManager* TilingManager::instance() {
@@ -2862,19 +2876,6 @@ void TilingManager::place(Managed& m, const QRect& tile) {
 		return;
 	}
 	markNoMinimum(m.window->hwnd(), rawFor(m.window->hwnd(), tile));
-	if (m.override != Override::Tile && !Scratchpad::holds(m.window)) {
-		const auto minimum = minimumRawSize(m.window->hwnd());
-		const auto raw = rawFor(m.window->hwnd(), tile);
-		if (minimum.width() > raw.width() + EDGE_TOLERANCE || minimum.height() > raw.height() + EDGE_TOLERANCE) {
-			qCInfo(logTiling) << "Window" << m.window->addressHex() << m.window->appId() << "needs" << minimum
-			                  << "and doesn't fit its tile" << tile << "; it floats.";
-			m.autoFloat = true;
-			m.override = Override::None;
-			m.verifying = false;
-			this->markWindow(m.window);
-			return;
-		}
-	}
 	auto frame = this->managedFrame(m);
 	this->updateTinyCorners(m, frame);
 	const auto refreshNativeFrame = this->needsNativeFrameRefresh(m);
@@ -3145,6 +3146,7 @@ void TilingManager::restack() {
 		    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS;
 		elevated::setWindowPos(hwnd, search.lowest, 0, 0, 0, 0, flags);
 	}
+	if (dwmClipsOversizedTiles()) this->tuckClippedTiles();
 }
 
 void TilingManager::restoreFloating(Managed& m, bool besideTile) {
@@ -3752,6 +3754,14 @@ void TilingManager::giveUp(Managed& m, const QRect& frame) {
 	auto bigger = frame.width() > m.target.width() + EDGE_TOLERANCE
 	           || frame.height() > m.target.height() + EDGE_TOLERANCE;
 	auto away = !m.target.contains(frame.center());
+	if (bigger && !away && dwmClipsOversizedTiles()) {
+		qCInfo(logTiling) << "Window" << m.window->addressHex() << m.window->appId() << "is bigger than its tile"
+		                  << m.target << "(is" << frame << "); DWM clips it and it stays tiled.";
+		m.accepted = frame;
+		SetPropW(m.window->hwnd(), CLIPPED_PROP, reinterpret_cast<HANDLE>(1)); // NOLINT(performance-no-int-to-ptr)
+		this->tuckUnderNeighbours(m, frame);
+		return;
+	}
 
 	if (bigger || away) {
 		qCInfo(logTiling) << "Window" << m.window->addressHex() << m.window->appId()
@@ -3761,6 +3771,33 @@ void TilingManager::giveUp(Managed& m, const QRect& frame) {
 		this->markWindow(m.window);
 	} else {
 		m.accepted = frame;
+	}
+}
+
+void TilingManager::tuckUnderNeighbours(const Managed& m, const QRect& frame) {
+	auto* hwnd = m.window->hwnd();
+	QSet<HWND> neighbours;
+	for (const auto& [window, other]: this->managed) {
+		if (window == m.window || other.layout != m.layout || other.target.isNull()) continue;
+		if (this->stateOf(other) != State::Tiled || !other.target.intersects(frame)) continue;
+		neighbours.insert(window->hwnd());
+	}
+	if (neighbours.isEmpty()) return;
+
+	HWND lowest = nullptr;
+	for (auto* walk = GetTopWindow(nullptr); walk != nullptr; walk = GetWindow(walk, GW_HWNDNEXT)) {
+		if (neighbours.contains(walk)) lowest = walk;
+	}
+	if (lowest == nullptr || !isAbove(hwnd, lowest)) return;
+	elevated::setWindowPos(hwnd, lowest, 0, 0, 0, 0,
+	                       SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS);
+}
+
+void TilingManager::tuckClippedTiles() {
+	for (const auto& [window, m]: this->managed) {
+		if (m.layout == nullptr || m.accepted.isNull() || this->stateOf(m) != State::Tiled) continue;
+		if (GetPropW(window->hwnd(), CLIPPED_PROP) == nullptr) continue;
+		this->tuckUnderNeighbours(m, m.accepted);
 	}
 }
 

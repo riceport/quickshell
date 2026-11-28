@@ -1,7 +1,8 @@
 #include <windows.h>
-#include <commctrl.h>
 
 #include <cwchar>
+
+#include <MinHook.h>
 
 #include "game_rules.hpp"
 #include "park_rules.hpp"
@@ -21,12 +22,22 @@ constexpr const wchar_t* PROP_PARKED = L"qs.parked";
 constexpr const wchar_t* PROP_X = L"qs.px";
 constexpr const wchar_t* PROP_Y = L"qs.py";
 constexpr const wchar_t* PROP_SET = L"qs.pset";
-constexpr const wchar_t* PROP_NO_MINIMUM = L"qs.nomin";
-constexpr UINT_PTR SUBCLASS_ID = 0x71737061;
+constexpr const wchar_t* PROP_TILED = L"qs.nomin";
 constexpr DWORD GIVE_UP_MS = 5000;
 
 enum class Here : LONG { Unknown, Active, Inert };
 volatile LONG gHere = static_cast<LONG>(Here::Unknown); // NOLINT
+
+using SetWindowPosFn = BOOL(WINAPI*)(HWND, HWND, int, int, int, int, UINT);
+using MoveWindowFn = BOOL(WINAPI*)(HWND, int, int, int, int, BOOL);
+using SetWindowPlacementFn = BOOL(WINAPI*)(HWND, const WINDOWPLACEMENT*);
+using DeferWindowPosFn = HDWP(WINAPI*)(HDWP, HWND, HWND, int, int, int, int, UINT);
+
+SetWindowPosFn gSetWindowPos = nullptr;             // NOLINT
+MoveWindowFn gMoveWindow = nullptr;                 // NOLINT
+SetWindowPlacementFn gSetWindowPlacement = nullptr; // NOLINT
+DeferWindowPosFn gDeferWindowPos = nullptr;         // NOLINT
+thread_local bool gOwnCall = false;                 // NOLINT
 
 bool excludedByUser(const wchar_t* name) {
 	const auto count = InterlockedCompareExchange(&gExcludedCount, 0, 0);
@@ -51,6 +62,94 @@ bool inertHere() {
 	return here == Here::Inert;
 }
 
+bool tiled(HWND hwnd) {
+	return !gOwnCall && hwnd != nullptr && GetPropW(hwnd, PROP_TILED) != nullptr && GetAncestor(hwnd, GA_ROOT) == hwnd
+	    && IsIconic(hwnd) == FALSE && IsZoomed(hwnd) == FALSE;
+}
+
+bool coversMonitor(HWND hwnd, const RECT& rect) {
+	MONITORINFO info {.cbSize = sizeof(MONITORINFO)};
+	if (!GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &info)) return false;
+	const auto& monitor = info.rcMonitor;
+	return rect.left <= monitor.left && rect.top <= monitor.top && rect.right >= monitor.right
+	    && rect.bottom >= monitor.bottom;
+}
+
+bool locked(HWND hwnd, int x, int y, int cx, int cy, UINT flags) {
+	if ((flags & SWP_NOMOVE) != 0 && (flags & SWP_NOSIZE) != 0) return false;
+	if (!tiled(hwnd)) return false;
+
+	RECT current {};
+	if (!GetWindowRect(hwnd, &current)) return false;
+	if (coversMonitor(hwnd, current)) return false;
+
+	auto wanted = current;
+	if ((flags & SWP_NOMOVE) == 0) OffsetRect(&wanted, x - current.left, y - current.top);
+	if ((flags & SWP_NOSIZE) == 0) {
+		wanted.right = wanted.left + cx;
+		wanted.bottom = wanted.top + cy;
+	}
+	return !coversMonitor(hwnd, wanted);
+}
+
+BOOL WINAPI hookSetWindowPos(HWND hwnd, HWND after, int x, int y, int cx, int cy, UINT flags) {
+	if (locked(hwnd, x, y, cx, cy, flags)) flags |= SWP_NOMOVE | SWP_NOSIZE;
+	return gSetWindowPos(hwnd, after, x, y, cx, cy, flags);
+}
+
+BOOL WINAPI hookMoveWindow(HWND hwnd, int x, int y, int cx, int cy, BOOL repaint) {
+	if (locked(hwnd, x, y, cx, cy, 0)) {
+		if (repaint != FALSE) RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_FRAME | RDW_ALLCHILDREN);
+		return TRUE;
+	}
+	return gMoveWindow(hwnd, x, y, cx, cy, repaint);
+}
+
+BOOL WINAPI hookSetWindowPlacement(HWND hwnd, const WINDOWPLACEMENT* placement) {
+	if (placement == nullptr || placement->length != sizeof(WINDOWPLACEMENT) || !tiled(hwnd)) {
+		return gSetWindowPlacement(hwnd, placement);
+	}
+	WINDOWPLACEMENT current {.length = sizeof(WINDOWPLACEMENT)};
+	if (!GetWindowPlacement(hwnd, &current)) return gSetWindowPlacement(hwnd, placement);
+	auto adjusted = *placement;
+	adjusted.rcNormalPosition = current.rcNormalPosition;
+	return gSetWindowPlacement(hwnd, &adjusted);
+}
+
+HDWP WINAPI hookDeferWindowPos(HDWP batch, HWND hwnd, HWND after, int x, int y, int cx, int cy, UINT flags) {
+	if (locked(hwnd, x, y, cx, cy, flags)) flags |= SWP_NOMOVE | SWP_NOSIZE;
+	return gDeferWindowPos(batch, hwnd, after, x, y, cx, cy, flags);
+}
+
+void pinHere() {
+	HMODULE self = nullptr;
+	GetModuleHandleExW(
+	    GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+	    reinterpret_cast<LPCWSTR>(&hookSetWindowPos), // NOLINT
+	    &self
+	);
+}
+
+template <typename Fn>
+void hookApi(const char* name, Fn detour, Fn* original) {
+	if (MH_CreateHookApi(L"user32", name, reinterpret_cast<LPVOID>(detour), reinterpret_cast<LPVOID*>(original)) // NOLINT
+	    == MH_OK)
+	{
+		MH_EnableHook(reinterpret_cast<LPVOID>(GetProcAddress(GetModuleHandleW(L"user32"), name))); // NOLINT
+	}
+}
+
+void hookHere() {
+	static volatile LONG started = 0;
+	if (InterlockedExchange(&started, 1) != 0) return;
+	pinHere();
+	if (MH_Initialize() != MH_OK) return;
+	hookApi("SetWindowPos", &hookSetWindowPos, &gSetWindowPos);
+	hookApi("MoveWindow", &hookMoveWindow, &gMoveWindow);
+	hookApi("SetWindowPlacement", &hookSetWindowPlacement, &gSetWindowPlacement);
+	hookApi("DeferWindowPos", &hookDeferWindowPos, &gDeferWindowPos);
+}
+
 int parkedTop() { return GetSystemMetrics(SM_YVIRTUALSCREEN) + GetSystemMetrics(SM_CYVIRTUALSCREEN) + 100; }
 
 bool qualifies(HWND hwnd) { return qs::windows::parking::parkable(hwnd); }
@@ -69,58 +168,15 @@ void forget(HWND hwnd) {
 }
 
 void park(HWND hwnd, int x) {
+	gOwnCall = true;
 	SetWindowPos(hwnd, nullptr, x, parkedTop(), 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+	gOwnCall = false;
 }
 
 bool givenUp(HWND hwnd, ULONG_PTR parkedAt) {
 	if (GetTickCount() - static_cast<DWORD>(parkedAt) <= GIVE_UP_MS) return false;
 	forget(hwnd);
 	return true;
-}
-
-LRESULT CALLBACK subclassProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR /*data*/) {
-	if (message == WM_NCDESTROY) {
-		RemoveWindowSubclass(hwnd, &subclassProc, id);
-		return DefSubclassProc(hwnd, message, wParam, lParam);
-	}
-	const auto result = DefSubclassProc(hwnd, message, wParam, lParam);
-	if (message == WM_GETMINMAXINFO && lParam != 0 && GetPropW(hwnd, PROP_NO_MINIMUM) != nullptr) {
-		reinterpret_cast<MINMAXINFO*>(lParam)->ptMinTrackSize = {1, 1}; // NOLINT
-	}
-	return result;
-}
-
-void pinHere() {
-	static volatile LONG pinned = 0;
-	if (InterlockedExchange(&pinned, 1) != 0) return;
-	HMODULE self = nullptr;
-	GetModuleHandleExW(
-	    GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
-	    reinterpret_cast<LPCWSTR>(&subclassProc), // NOLINT
-	    &self
-	);
-}
-
-void subclass(HWND hwnd) {
-	DWORD_PTR data = 0;
-	if (GetAncestor(hwnd, GA_ROOT) != hwnd || GetWindowSubclass(hwnd, &subclassProc, SUBCLASS_ID, &data)) return;
-	const auto style = GetWindowLongPtrW(hwnd, GWL_STYLE);
-	if ((style & WS_THICKFRAME) == 0 || (style & WS_CHILD) != 0) return;
-	pinHere();
-	SetWindowSubclass(hwnd, &subclassProc, SUBCLASS_ID, 0);
-}
-
-void keepTileSize(HWND hwnd, WINDOWPOS* pos) {
-	if ((pos->flags & SWP_NOSIZE) != 0 || InSendMessage() != FALSE || GetPropW(hwnd, PROP_NO_MINIMUM) == nullptr) return;
-	if (IsZoomed(hwnd) != FALSE || IsIconic(hwnd) != FALSE) return;
-	const auto width = static_cast<int>(reinterpret_cast<INT_PTR>(GetPropW(hwnd, L"qs.tw")));  // NOLINT
-	const auto height = static_cast<int>(reinterpret_cast<INT_PTR>(GetPropW(hwnd, L"qs.th"))); // NOLINT
-	if (width <= 0 || height <= 0 || (pos->cx <= width + 2 && pos->cy <= height + 2)) return;
-	MONITORINFO info {.cbSize = sizeof(MONITORINFO)};
-	if (GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &info)
-	    && pos->cx >= info.rcMonitor.right - info.rcMonitor.left && pos->cy >= info.rcMonitor.bottom - info.rcMonitor.top)
-		return;
-	pos->flags |= SWP_NOSIZE;
 }
 
 void onPosChanging(HWND hwnd, const WINDOWPOS* pos) {
@@ -151,11 +207,8 @@ extern "C" {
 
 __declspec(dllexport) LRESULT CALLBACK qsParkCallWndProc(int code, WPARAM wParam, LPARAM lParam) {
 	if (code == HC_ACTION && !inertHere()) {
+		hookHere();
 		const auto* cwp = reinterpret_cast<const CWPSTRUCT*>(lParam); // NOLINT
-		if (cwp->message == WM_GETMINMAXINFO || cwp->message == WM_WINDOWPOSCHANGING) subclass(cwp->hwnd);
-		if (cwp->message == WM_WINDOWPOSCHANGING && cwp->lParam != 0) {
-			keepTileSize(cwp->hwnd, reinterpret_cast<WINDOWPOS*>(cwp->lParam)); // NOLINT
-		}
 		if (gEnabled != 0 && cwp->lParam != 0) {
 			const auto* pos = reinterpret_cast<const WINDOWPOS*>(cwp->lParam); // NOLINT
 			if (cwp->message == WM_WINDOWPOSCHANGING) onPosChanging(cwp->hwnd, pos);

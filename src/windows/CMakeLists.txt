@@ -143,8 +143,15 @@ endif()
 
 add_library(quickshell-windows-init OBJECT init.cpp animation_timing.cpp)
 
-add_library(quickshell-window-park SHARED park_hook/park_hook.cpp)
+add_library(quickshell-window-park SHARED
+	park_hook/park_hook.cpp
+	park_hook/minhook/src/buffer.c
+	park_hook/minhook/src/hook.c
+	park_hook/minhook/src/trampoline.c
+	park_hook/minhook/src/hde/hde64.c
+)
 set_target_properties(quickshell-window-park PROPERTIES OUTPUT_NAME qs-window-park RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+target_include_directories(quickshell-window-park PRIVATE park_hook/minhook/include)
 target_compile_definitions(quickshell-window-park PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_link_libraries(quickshell-window-park PRIVATE user32 advapi32 comctl32)
 

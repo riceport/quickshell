@@ -514,6 +514,12 @@ tiling::CenterMode centerModeOf(const QString& value) {
 
 bool floatsAboveTiles(HWND hwnd) { return GetPropW(hwnd, FLOAT_TOPMOST_PROP) != nullptr; }
 
+static void markNoMinimum(HWND hwnd) {
+	SetPropW(hwnd, NO_MINIMUM_PROP, reinterpret_cast<HANDLE>(1)); // NOLINT(performance-no-int-to-ptr)
+}
+
+static void clearNoMinimum(HWND hwnd) { RemovePropW(hwnd, NO_MINIMUM_PROP); }
+
 TilingManager* TilingManager::instance() {
 	static auto* instance = new TilingManager(); // NOLINT
 	return instance;
@@ -1366,7 +1372,7 @@ void TilingManager::unmanage(TrackedWindow* window) {
 	// A window hidden to the tray keeps existing; it shouldn't stay above everything because
 	// it floated here, or it would come back as an always-on-top window the next time.
 	if (IsWindow(hwnd) && !IsWindowVisible(hwnd)) lowerFloat(hwnd);
-	if (IsWindow(hwnd)) RemovePropW(hwnd, NO_MINIMUM_PROP);
+	if (IsWindow(hwnd)) clearNoMinimum(hwnd);
 	if (closing) this->syncTimer.start(0);
 	if (iter->second.offscreen) forgetParked(window->hwnd());
 	this->managed.erase(iter);
@@ -1693,7 +1699,7 @@ void TilingManager::syncWindow(TrackedWindow* window) {
 
 	auto state = this->stateOf(m);
 	if (state != State::Tiled) {
-		RemovePropW(window->hwnd(), NO_MINIMUM_PROP);
+		clearNoMinimum(window->hwnd());
 		if (state != State::Out || !this->openFloat(m)) releaseEarlyPark(window->hwnd());
 		m.verifying = false;
 		this->restoreTinyCorners(m);
@@ -2849,7 +2855,7 @@ void TilingManager::place(Managed& m, const QRect& tile) {
 		m.verifying = false;
 		return;
 	}
-	SetPropW(m.window->hwnd(), NO_MINIMUM_PROP, reinterpret_cast<HANDLE>(1)); // NOLINT(performance-no-int-to-ptr)
+	markNoMinimum(m.window->hwnd());
 	if (m.override != Override::Tile && !Scratchpad::holds(m.window)) {
 		const auto minimum = minimumRawSize(m.window->hwnd());
 		const auto raw = rawFor(m.window->hwnd(), tile);

@@ -22,7 +22,6 @@ constexpr const wchar_t* PROP_X = L"qs.px";
 constexpr const wchar_t* PROP_Y = L"qs.py";
 constexpr const wchar_t* PROP_SET = L"qs.pset";
 constexpr const wchar_t* PROP_NO_MINIMUM = L"qs.nomin";
-constexpr const wchar_t* PROP_SUBCLASSED = L"qs.sub";
 constexpr UINT_PTR SUBCLASS_ID = 0x71737061;
 constexpr DWORD GIVE_UP_MS = 5000;
 
@@ -82,7 +81,6 @@ bool givenUp(HWND hwnd, ULONG_PTR parkedAt) {
 LRESULT CALLBACK subclassProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR /*data*/) {
 	if (message == WM_NCDESTROY) {
 		RemoveWindowSubclass(hwnd, &subclassProc, id);
-		RemovePropW(hwnd, PROP_SUBCLASSED);
 		return DefSubclassProc(hwnd, message, wParam, lParam);
 	}
 	const auto result = DefSubclassProc(hwnd, message, wParam, lParam);
@@ -104,13 +102,12 @@ void pinHere() {
 }
 
 void subclass(HWND hwnd) {
-	if (GetPropW(hwnd, PROP_SUBCLASSED) != nullptr || GetAncestor(hwnd, GA_ROOT) != hwnd) return;
+	DWORD_PTR data = 0;
+	if (GetAncestor(hwnd, GA_ROOT) != hwnd || GetWindowSubclass(hwnd, &subclassProc, SUBCLASS_ID, &data)) return;
 	const auto style = GetWindowLongPtrW(hwnd, GWL_STYLE);
 	if ((style & WS_THICKFRAME) == 0 || (style & WS_CHILD) != 0) return;
 	pinHere();
-	if (SetWindowSubclass(hwnd, &subclassProc, SUBCLASS_ID, 0)) {
-		SetPropW(hwnd, PROP_SUBCLASSED, reinterpret_cast<HANDLE>(1)); // NOLINT
-	}
+	SetWindowSubclass(hwnd, &subclassProc, SUBCLASS_ID, 0);
 }
 
 void onPosChanging(HWND hwnd, const WINDOWPOS* pos) {

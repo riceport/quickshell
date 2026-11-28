@@ -146,7 +146,7 @@ add_library(quickshell-windows-init OBJECT init.cpp animation_timing.cpp)
 add_library(quickshell-window-park SHARED park_hook/park_hook.cpp)
 set_target_properties(quickshell-window-park PROPERTIES OUTPUT_NAME qs-window-park RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 target_compile_definitions(quickshell-window-park PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(quickshell-window-park PRIVATE user32 advapi32)
+target_link_libraries(quickshell-window-park PRIVATE user32 advapi32 comctl32)
 
 add_executable(quickshell-window-helper WIN32 elevated_helper/helper_main.cpp)
 set_target_properties(quickshell-window-helper PROPERTIES OUTPUT_NAME qs-window-helper RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")

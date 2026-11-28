@@ -1,4 +1,5 @@
 #include <windows.h>
+#include <commctrl.h>
 
 #include <cwchar>
 
@@ -20,6 +21,9 @@ constexpr const wchar_t* PROP_PARKED = L"qs.parked";
 constexpr const wchar_t* PROP_X = L"qs.px";
 constexpr const wchar_t* PROP_Y = L"qs.py";
 constexpr const wchar_t* PROP_SET = L"qs.pset";
+constexpr const wchar_t* PROP_NO_MINIMUM = L"qs.nomin";
+constexpr const wchar_t* PROP_SUBCLASSED = L"qs.sub";
+constexpr UINT_PTR SUBCLASS_ID = 0x71737061;
 constexpr DWORD GIVE_UP_MS = 5000;
 
 enum class Here : LONG { Unknown, Active, Inert };
@@ -75,6 +79,40 @@ bool givenUp(HWND hwnd, ULONG_PTR parkedAt) {
 	return true;
 }
 
+LRESULT CALLBACK subclassProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR /*data*/) {
+	if (message == WM_NCDESTROY) {
+		RemoveWindowSubclass(hwnd, &subclassProc, id);
+		RemovePropW(hwnd, PROP_SUBCLASSED);
+		return DefSubclassProc(hwnd, message, wParam, lParam);
+	}
+	const auto result = DefSubclassProc(hwnd, message, wParam, lParam);
+	if (message == WM_GETMINMAXINFO && lParam != 0 && GetPropW(hwnd, PROP_NO_MINIMUM) != nullptr) {
+		reinterpret_cast<MINMAXINFO*>(lParam)->ptMinTrackSize = {1, 1}; // NOLINT
+	}
+	return result;
+}
+
+void pinHere() {
+	static volatile LONG pinned = 0;
+	if (InterlockedExchange(&pinned, 1) != 0) return;
+	HMODULE self = nullptr;
+	GetModuleHandleExW(
+	    GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+	    reinterpret_cast<LPCWSTR>(&subclassProc), // NOLINT
+	    &self
+	);
+}
+
+void subclass(HWND hwnd) {
+	if (GetPropW(hwnd, PROP_SUBCLASSED) != nullptr || GetAncestor(hwnd, GA_ROOT) != hwnd) return;
+	const auto style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+	if ((style & WS_THICKFRAME) == 0 || (style & WS_CHILD) != 0) return;
+	pinHere();
+	if (SetWindowSubclass(hwnd, &subclassProc, SUBCLASS_ID, 0)) {
+		SetPropW(hwnd, PROP_SUBCLASSED, reinterpret_cast<HANDLE>(1)); // NOLINT
+	}
+}
+
 void onPosChanging(HWND hwnd, const WINDOWPOS* pos) {
 	if ((pos->flags & SWP_SHOWWINDOW) == 0 || IsWindowVisible(hwnd)) return;
 	if (GetPropW(hwnd, PROP_PARKED) != nullptr || !qualifies(hwnd)) return;
@@ -102,9 +140,10 @@ void onPosChanged(HWND hwnd, const WINDOWPOS* pos) {
 extern "C" {
 
 __declspec(dllexport) LRESULT CALLBACK qsParkCallWndProc(int code, WPARAM wParam, LPARAM lParam) {
-	if (code == HC_ACTION && gEnabled != 0 && !inertHere()) {
+	if (code == HC_ACTION && !inertHere()) {
 		const auto* cwp = reinterpret_cast<const CWPSTRUCT*>(lParam); // NOLINT
-		if (cwp->lParam != 0) {
+		if (cwp->message == WM_GETMINMAXINFO || cwp->message == WM_WINDOWPOSCHANGING) subclass(cwp->hwnd);
+		if (gEnabled != 0 && cwp->lParam != 0) {
 			const auto* pos = reinterpret_cast<const WINDOWPOS*>(cwp->lParam); // NOLINT
 			if (cwp->message == WM_WINDOWPOSCHANGING) onPosChanging(cwp->hwnd, pos);
 			else if (cwp->message == WM_WINDOWPOSCHANGED) onPosChanged(cwp->hwnd, pos);

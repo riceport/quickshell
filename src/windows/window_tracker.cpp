@@ -1,5 +1,7 @@
 #include "window_tracker.hpp"
 #include "elevated_helper/client.hpp"
+#include "park_hook/park_rules.hpp"
+#include "park_hook_host.hpp"
 #include <algorithm>
 #include <atomic>
 #include <mutex>
@@ -75,6 +77,7 @@ std::atomic<int> gEarlyParkCount = 0;                           // NOLINT
 // with the animation instead of appearing at once where it was hidden.
 std::unordered_map<HWND, RECT> gHiddenParked; // NOLINT
 std::unordered_set<HWND> gReshown;              // NOLINT
+std::unordered_set<HWND> gParkedAtOpen;         // NOLINT
 constexpr int HIDDEN_PARK_DELAY_MS = 500;
 constexpr qint64 EARLY_PARK_MS = 1000;
 constexpr qint64 EARLY_PARK_SAFETY_MS = 5000;
@@ -82,12 +85,8 @@ constexpr qint64 EARLY_PARK_SAFETY_MS = 5000;
 bool coversEarly(HWND hwnd) {
 	DWORD pid = 0;
 	GetWindowThreadProcessId(hwnd, &pid);
-	if (pid == GetCurrentProcessId() || GetWindow(hwnd, GW_OWNER) != nullptr) return false;
-	auto style = GetWindowLongPtrW(hwnd, GWL_STYLE);
-	auto exStyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-	if ((style & WS_THICKFRAME) == 0 || (style & WS_CHILD) != 0) return false;
-	if ((exStyle & (WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)) != 0) return false;
-	return !IsIconic(hwnd);
+	if (pid == GetCurrentProcessId()) return false;
+	return parking::parkable(hwnd);
 }
 
 bool parksEarly(HWND hwnd) { return gParkNew.load() && coversEarly(hwnd); }
@@ -95,8 +94,11 @@ bool parksEarly(HWND hwnd) { return gParkNew.load() && coversEarly(hwnd); }
 int parkedTop() { return GetSystemMetrics(SM_YVIRTUALSCREEN) + GetSystemMetrics(SM_CYVIRTUALSCREEN) + 100; }
 
 void parkEarly(HWND hwnd, bool again = false) {
+	const auto byHook = parkedByHook(hwnd);
+	if (byHook && again) return;
 	RECT rect {};
 	if (!GetWindowRect(hwnd, &rect)) return;
+	if (byHook) rect = hookWanted(hwnd);
 	{
 		auto lock = std::lock_guard(gParkMutex);
 		auto found = gEarlyParked.find(hwnd);
@@ -105,10 +107,12 @@ void parkEarly(HWND hwnd, bool again = false) {
 			found->second.first = rect;
 		} else {
 			if (found != gEarlyParked.end()) return;
+			gParkedAtOpen.insert(hwnd);
 			gEarlyParked[hwnd] = {rect, static_cast<qint64>(GetTickCount64())};
 			gEarlyParkCount.store(static_cast<int>(gEarlyParked.size()));
 		}
 	}
+	if (byHook) return;
 	auto y = parkedTop();
 	elevated::setWindowPos(
 	    hwnd,
@@ -123,6 +127,7 @@ void parkEarly(HWND hwnd, bool again = false) {
 
 void putBack(HWND hwnd, const RECT& rect) {
 	if (!IsWindow(hwnd)) return;
+	unmarkHook(hwnd);
 	elevated::setWindowPos(
 	    hwnd,
 	    nullptr,
@@ -189,6 +194,7 @@ void CALLBACK queueEvent(
 		auto repark = false;
 		{
 			auto lock = std::lock_guard(gParkMutex);
+			if (event == EVENT_OBJECT_DESTROY) gParkedAtOpen.erase(hwnd);
 			auto found = gHiddenParked.find(hwnd);
 			if (found != gHiddenParked.end()) {
 				if (event == EVENT_OBJECT_SHOW) {
@@ -220,12 +226,13 @@ void CALLBACK queueEvent(
 		}
 	}
 	if (event == EVENT_OBJECT_CREATE) {
-		if (GetAncestor(hwnd, GA_ROOT) == hwnd && IsWindowVisible(hwnd) && parksEarly(hwnd)) parkEarly(hwnd);
+		if (!parkHookActive() && GetAncestor(hwnd, GA_ROOT) == hwnd && IsWindowVisible(hwnd) && parksEarly(hwnd))
+			parkEarly(hwnd);
 		if (GetAncestor(hwnd, GA_ROOT) != hwnd || !coversEarly(hwnd)) return;
 	}
 
 	if (event == EVENT_OBJECT_SHOW && GetAncestor(hwnd, GA_ROOT) == hwnd
-	    && mayBecomeTracked(hwnd) && parksEarly(hwnd))
+	    && (parkedByHook(hwnd) || (mayBecomeTracked(hwnd) && parksEarly(hwnd))))
 	{
 		parkEarly(hwnd);
 	}
@@ -786,9 +793,13 @@ void WindowTracker::startEventThread() {
 	std::thread(&eventThreadMain).detach();
 }
 
-void setParkNewWindows(bool park) { gParkNew.store(park); }
+void setParkNewWindows(bool park) {
+	gParkNew.store(park);
+	ParkHook::instance()->setParking(park);
+}
 
 void claimEarlyPark(HWND hwnd) {
+	if (parkedByHook(hwnd)) unmarkHook(hwnd);
 	if (gEarlyParkCount.load() == 0) return;
 	auto lock = std::lock_guard(gParkMutex);
 	gEarlyParked.erase(hwnd);
@@ -797,6 +808,7 @@ void claimEarlyPark(HWND hwnd) {
 }
 
 QRect takeEarlyPark(HWND hwnd) {
+	if (parkedByHook(hwnd)) unmarkHook(hwnd);
 	if (gEarlyParkCount.load() == 0) return {};
 	auto lock = std::lock_guard(gParkMutex);
 	auto found = gEarlyParked.find(hwnd);
@@ -807,12 +819,18 @@ QRect takeEarlyPark(HWND hwnd) {
 	return {rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top};
 }
 
+bool parkedAtOpen(HWND hwnd) {
+	auto lock = std::lock_guard(gParkMutex);
+	return gParkedAtOpen.contains(hwnd);
+}
+
 bool takeReshown(HWND hwnd) {
 	auto lock = std::lock_guard(gParkMutex);
 	return gReshown.erase(hwnd) != 0;
 }
 
 bool isEarlyParked(HWND hwnd) {
+	if (parkedByHook(hwnd)) return true;
 	if (gEarlyParkCount.load() == 0) return false;
 	auto lock = std::lock_guard(gParkMutex);
 	return gEarlyParked.contains(hwnd);

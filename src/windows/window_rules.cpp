@@ -192,6 +192,7 @@ void WindowRules::watch(HWND hwnd) {
 			if (!this->mEnabled || !IsWindow(hwnd)) return;
 			auto kind = WindowRules::kindOf(hwnd);
 			if (kind == Kind::None || kind <= *applied) return;
+			if (kind == Kind::Dialog && parkedAtOpen(hwnd)) return;
 			*applied = kind;
 			this->apply(hwnd, kind);
 		});

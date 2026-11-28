@@ -11,6 +11,8 @@
 #include <qloggingcategory.h>
 #include <windows.h>
 
+#include "elevated_helper/client.hpp"
+#include "elevated_helper/protocol.hpp"
 #include "input_mask.hpp"
 #include "util.hpp"
 
@@ -47,7 +49,19 @@ uint8_t gHoldActive = 0;           // NOLINT
 
 constexpr DWORD STALE_REPEAT_MS = 1500;
 
-bool isDown(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
+struct Forwarded {
+	const std::uint8_t (*keys)[32] = nullptr;
+	std::uint32_t actions = 0;
+};
+
+thread_local Forwarded* tForwarded = nullptr; // NOLINT
+
+bool isDown(int vk) {
+	if (tForwarded != nullptr) return elevated::keyDown(*tForwarded->keys, vk);
+	return (GetAsyncKeyState(vk) & 0x8000) != 0;
+}
+
+bool foregroundBlocked() { return tForwarded == nullptr && gForegroundBlocked.load(); }
 
 uint8_t heldModifiers() {
 	uint8_t mods = 0;
@@ -111,6 +125,10 @@ INPUT chordInput(uint8_t vk, bool up) {
 }
 
 void injectMask() {
+	if (tForwarded != nullptr) {
+		tForwarded->actions |= elevated::KeyActionMask;
+		return;
+	}
 	std::array<INPUT, 2> inputs {
 	    keyInput(KeyboardHook::MASK_KEY, false),
 	    keyInput(KeyboardHook::MASK_KEY, true),
@@ -119,6 +137,10 @@ void injectMask() {
 }
 
 void injectMaskedRelease(const KBDLLHOOKSTRUCT* original) {
+	if (tForwarded != nullptr) {
+		tForwarded->actions |= elevated::KeyActionMaskedRelease;
+		return;
+	}
 	std::array<INPUT, 3> inputs {
 	    keyInput(KeyboardHook::MASK_KEY, false),
 	    keyInput(KeyboardHook::MASK_KEY, true),
@@ -221,7 +243,7 @@ void CALLBACK foregroundChanged(
 
 LRESULT onModifier(const HookSnapshot& snapshot, const KBDLLHOOKSTRUCT* info, uint8_t bit, bool up) {
 	auto vk = static_cast<int>(info->vkCode);
-	auto blocked = gForegroundBlocked.load();
+	auto blocked = foregroundBlocked();
 
 	if (!up) {
 		if (isDown(vk)) return 0;
@@ -291,7 +313,7 @@ LRESULT onKey(const HookSnapshot& snapshot, const KBDLLHOOKSTRUCT* info, bool up
 		held.active = false;
 	}
 
-	if (gForegroundBlocked.load()) return 0;
+	if (foregroundBlocked()) return 0;
 
 	auto mods = heldModifiers();
 
@@ -312,6 +334,15 @@ LRESULT onKey(const HookSnapshot& snapshot, const KBDLLHOOKSTRUCT* info, bool up
 	return 0;
 }
 
+LRESULT decide(const KBDLLHOOKSTRUCT* info) {
+	auto snapshot = gSnapshot.load(std::memory_order_acquire);
+	if (snapshot == nullptr || info->vkCode > 0xFF) return 0;
+
+	auto up = (info->flags & LLKHF_UP) != 0;
+	auto bit = modifierBit(info->vkCode);
+	return bit != 0 ? onModifier(*snapshot, info, bit, up) : onKey(*snapshot, info, up);
+}
+
 LRESULT CALLBACK hookProc(int code, WPARAM wParam, LPARAM lParam) {
 	if (code != HC_ACTION) return CallNextHookEx(nullptr, code, wParam, lParam);
 
@@ -325,18 +356,28 @@ LRESULT CALLBACK hookProc(int code, WPARAM wParam, LPARAM lParam) {
 		return CallNextHookEx(nullptr, code, wParam, lParam);
 	}
 
-	auto snapshot = gSnapshot.load(std::memory_order_acquire);
-	if (snapshot == nullptr || info->vkCode > 0xFF) {
+	if (gForegroundBlocked.load() && elevated::forwardingKeys()) {
 		return CallNextHookEx(nullptr, code, wParam, lParam);
 	}
 
-	auto up = (info->flags & LLKHF_UP) != 0;
-	auto bit = modifierBit(info->vkCode);
-
-	auto swallow = bit != 0 ? onModifier(*snapshot, info, bit, up) : onKey(*snapshot, info, up);
-	if (swallow != 0) return 1;
-
+	if (decide(info) != 0) return 1;
 	return CallNextHookEx(nullptr, code, wParam, lParam);
+}
+
+bool forwardedKey(const elevated::KeyEvent& event, std::uint32_t& actions) {
+	KBDLLHOOKSTRUCT info {};
+	info.vkCode = event.vk;
+	info.scanCode = event.scan;
+	info.flags = event.flags;
+	info.time = event.time;
+	info.dwExtraInfo = static_cast<ULONG_PTR>(event.extraInfo);
+
+	Forwarded forwarded {.keys = &event.keys, .actions = 0};
+	tForwarded = &forwarded;
+	auto swallow = decide(&info) != 0;
+	tForwarded = nullptr;
+	actions = forwarded.actions;
+	return swallow;
 }
 
 bool isVirtualMachine(HWND hwnd) {
@@ -445,6 +486,7 @@ uint8_t modifierBit(DWORD vk) {
 bool KeyboardHook::start(HWND target, UINT messageBase) {
 	gTarget.store(target);
 	gMessageBase.store(messageBase);
+	elevated::startKeyForwarding(&forwardedKey, INJECTION_MARKER, MASK_KEY);
 
 	if (gThread != nullptr && !gFailed.load()) return true;
 

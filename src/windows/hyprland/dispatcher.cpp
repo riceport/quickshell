@@ -1,4 +1,5 @@
 #include "dispatcher.hpp"
+#include "../elevated_helper/client.hpp"
 #include <cstdlib>
 #include <limits>
 #include <optional>
@@ -737,7 +738,7 @@ void Dispatcher::pin(TrackedWindow* window) {
 	if (scratchpad->contains(window)) {
 		scratchpad->remove(window);
 		desktops->pinWindow(hwnd, true);
-		SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
+		elevated::setWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
 		             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS);
 		return;
 	}
@@ -746,7 +747,7 @@ void Dispatcher::pin(TrackedWindow* window) {
 		return;
 	}
 	if (!desktops->pinWindow(hwnd, pin) || tiling == nullptr) return;
-	SetWindowPos(hwnd, pin ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0,
+	elevated::setWindowPos(hwnd, pin ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0,
 	             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS);
 }
 

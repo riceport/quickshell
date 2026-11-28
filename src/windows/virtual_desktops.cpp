@@ -1,4 +1,5 @@
 #include "virtual_desktops.hpp"
+#include "elevated_helper/client.hpp"
 #include <algorithm>
 #include <utility>
 
@@ -794,6 +795,8 @@ bool VirtualDesktops::moveWindow(HWND hwnd, qsizetype index) {
 		}
 	}
 
+	if (elevated::needsHelper(hwnd) && elevated::available()) return elevated::moveToDesktop(hwnd, static_cast<int>(index));
+
 	if (this->accessor.loaded) {
 		return this->call(-1, this->accessor.moveWindowToDesktopNumber, hwnd, static_cast<int>(index)) != -1;
 	}
@@ -804,6 +807,8 @@ bool VirtualDesktops::moveWindow(HWND hwnd, qsizetype index) {
 }
 
 bool VirtualDesktops::pinWindow(HWND hwnd, bool pinned) {
+	if (elevated::needsHelper(hwnd) && elevated::available()) return elevated::pinWindow(hwnd, pinned);
+
 	auto& a = this->accessor;
 	if (!a.loaded || a.pinWindow == nullptr || a.unPinWindow == nullptr) return false;
 	return this->call(-1, pinned ? a.pinWindow : a.unPinWindow, hwnd) != -1;

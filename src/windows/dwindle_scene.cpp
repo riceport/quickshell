@@ -1,4 +1,5 @@
 #include "dwindle_scene.hpp"
+#include "elevated_helper/client.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -1576,7 +1577,7 @@ bool Scene::holdNow() {
 	this->released = true;
 	this->finishing = false;
 	this->hurrying = false;
-	if (SetWindowPos(this->host, this->focused, 0, 0, 0, 0,
+	if (elevated::setWindowPos(this->host, this->focused, 0, 0, 0, 0,
 	                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW) == FALSE)
 		return false;
 	this->idle.start(250);
@@ -1734,7 +1735,7 @@ bool Scene::raise() {
 		if (this->tiles.contains(hwnd)) underTile = true;
 		if (panels.contains(hwnd) || (!underTile && this->staysAbove(hwnd))) above = hwnd;
 	}
-	auto shown = SetWindowPos(this->host, above, 0, 0, 0, 0,
+	auto shown = elevated::setWindowPos(this->host, above, 0, 0, 0, 0,
 	                          SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW) != FALSE;
 	if (shown) {
 		QList<HWND> lifted;
@@ -1742,7 +1743,7 @@ bool Scene::raise() {
 			if (this->tiles.contains(over) && floatsAboveTiles(over)) lifted.append(over);
 		}
 		for (auto* hwnd: std::as_const(lifted)) {
-			SetWindowPos(hwnd, this->host, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+			elevated::setWindowPos(hwnd, this->host, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
 		}
 	}
 	if (shown) InactiveDim::instance()->stepAside();
@@ -1859,7 +1860,7 @@ void Scene::refresh() {
 		for (auto pass = 0; pass < 16; ++pass) {
 			auto* stray = this->coveringHost();
 			if (stray == nullptr || stray == this->host) break;
-			SetWindowPos(stray, HWND_NOTOPMOST, 0, 0, 0, 0,
+			elevated::setWindowPos(stray, HWND_NOTOPMOST, 0, 0, 0, 0,
 			             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
 		}
 		const auto raised = this->raise();
@@ -2025,9 +2026,9 @@ void Scene::settle() {
 	if (this->focused != nullptr && !this->finishing && IsWindow(this->focused)) {
 		constexpr UINT flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
 		if ((GetWindowLongPtrW(this->host, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0)
-			SetWindowPos(this->host, HWND_NOTOPMOST, 0, 0, 0, 0, flags);
+			elevated::setWindowPos(this->host, HWND_NOTOPMOST, 0, 0, 0, 0, flags);
 		if (GetWindow(this->focused, GW_HWNDNEXT) != this->host)
-			SetWindowPos(this->host, this->focused, 0, 0, 0, 0, flags);
+			elevated::setWindowPos(this->host, this->focused, 0, 0, 0, 0, flags);
 		this->dropFloating();
 		this->hideFront();
 		this->sample.stop();
@@ -2050,7 +2051,7 @@ void Scene::hide() {
 	this->coveredFloats.clear();
 	if (this->host != nullptr && IsWindowVisible(this->host)) {
 		InactiveDim::instance()->comeBackNow();
-		ShowWindow(this->host, SW_HIDE);
+		elevated::showWindow(this->host, SW_HIDE);
 	}
 	this->release();
 	this->finishing = false;

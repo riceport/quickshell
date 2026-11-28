@@ -1,4 +1,5 @@
 #include "super_drag.hpp"
+#include "elevated_helper/client.hpp"
 
 #include "dwindle_scene.hpp"
 #include <algorithm>
@@ -207,7 +208,7 @@ HWND dragTarget(POINT point) {
 	if (cloaked != 0) return nullptr;
 
 	if (!maximized && coversMonitor(hwnd)) return nullptr;
-	if (isElevatedCached(hwnd)) return nullptr;
+	if (isElevatedCached(hwnd) && !elevated::available()) return nullptr;
 
 	return hwnd;
 }
@@ -337,11 +338,11 @@ bool settle(Predicate done) {
 }
 
 void setRect(HWND hwnd, const RECT& rect) {
-	SetWindowPos(hwnd, nullptr, rect.left, rect.top, widthOf(rect), heightOf(rect), POS_FLAGS);
+	elevated::setWindowPos(hwnd, nullptr, rect.left, rect.top, widthOf(rect), heightOf(rect), POS_FLAGS);
 }
 
 void setPosition(HWND hwnd, LONG x, LONG y) {
-	SetWindowPos(hwnd, nullptr, x, y, 0, 0, POS_FLAGS | SWP_NOSIZE);
+	elevated::setWindowPos(hwnd, nullptr, x, y, 0, 0, POS_FLAGS | SWP_NOSIZE);
 }
 
 bool matchesRequest(const Drag& drag, const RECT& actual) {
@@ -390,7 +391,7 @@ bool restoreUnderCursor(Drag& drag) {
 	auto left = drag.start.x - static_cast<LONG>(std::lround(ratio * width));
 	auto top = drag.start.y - grabY;
 
-	ShowWindowAsync(drag.hwnd, SW_SHOWNOACTIVATE);
+	elevated::showWindowAsync(drag.hwnd, SW_SHOWNOACTIVATE);
 	if (!settle([&drag]() { return IsZoomed(drag.hwnd) == FALSE; })) return false;
 
 	drag.origin = RECT {.left = left, .top = top, .right = left + width, .bottom = top + height};
@@ -470,8 +471,8 @@ void beginDrag(Drag& drag, HWND hwnd, bool resize, POINT point) {
 	if (!drag.tiled) {
 		constexpr UINT raiseFlags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS;
 		auto topmost = (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
-		SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, raiseFlags);
-		if (!topmost) SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, raiseFlags);
+		elevated::setWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, raiseFlags);
+		if (!topmost) elevated::setWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, raiseFlags);
 	}
 
 	if (maximized && !restoreUnderCursor(drag)) return;

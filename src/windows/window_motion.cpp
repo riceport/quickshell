@@ -1,4 +1,5 @@
 #include "window_motion.hpp"
+#include "elevated_helper/client.hpp"
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -166,7 +167,7 @@ HWND snapshotOf(
 	DeleteDC(dc);
 	DeleteObject(bitmap);
 	ReleaseDC(nullptr, screen);
-	ShowWindow(host, SW_SHOWNOACTIVATE);
+	elevated::showWindow(host, SW_SHOWNOACTIVATE);
 	return host;
 }
 
@@ -316,7 +317,7 @@ WindowMotion::~WindowMotion() {
 		if (!IsWindow(entry.hwnd)) continue;
 		moveTo(entry.hwnd, entry.to, true);
 		if (entry.retargeted && travelsAsStill(entry.hwnd)) {
-			SetWindowPos(entry.hwnd, nullptr, 0, 0, 0, 0,
+			elevated::setWindowPos(entry.hwnd, nullptr, 0, 0, 0, 0,
 			    SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
 			RedrawWindow(entry.hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_FRAME);
 		}
@@ -380,7 +381,7 @@ void WindowMotion::placeCover(HWND above) {
 	if (this->cover == nullptr || !IsWindowVisible(this->cover) || isAbove(above, this->cover)) {
 		auto* previous = GetWindow(above, GW_HWNDPREV);
 		if (previous == this->cover) return;
-		SetWindowPos(
+		elevated::setWindowPos(
 		    this->cover,
 		    previous != nullptr ? previous : HWND_TOP,
 		    0,
@@ -398,7 +399,7 @@ void WindowMotion::slideTo(HWND hwnd, const QPoint& topLeft) {
 	if (!GetWindowRect(hwnd, &raw)) return;
 	if (FAILED(DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &bounds, sizeof(bounds))))
 		bounds = raw;
-	SetWindowPos(
+	elevated::setWindowPos(
 	    hwnd,
 	    nullptr,
 	    topLeft.x() - (bounds.left - raw.left),
@@ -439,7 +440,7 @@ void WindowMotion::moveTo(HWND hwnd, const QRect& frame, bool wait) {
 	auto bottom = raw.bottom - bounds.bottom;
 	auto flags = UINT(SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
 	if (!wait || IsHungAppWindow(hwnd)) flags |= SWP_ASYNCWINDOWPOS;
-	SetWindowPos(
+	elevated::setWindowPos(
 	    hwnd,
 	    nullptr,
 	    frame.left() - left,
@@ -640,7 +641,7 @@ bool WindowMotion::begin(
 
 	this->placeCover(hwnd);
 	if (!IsWindowVisible(this->cover)) {
-		ShowWindow(this->cover, SW_SHOWNOACTIVATE);
+		elevated::showWindow(this->cover, SW_SHOWNOACTIVATE);
 		DwmFlush();
 	}
 	if (!pop && snapshot == nullptr) {
@@ -1142,7 +1143,7 @@ bool popCover(
 		props.fSourceClientAreaOnly = FALSE;
 		DwmUpdateThumbnailProperties(thumbnail, &props);
 		if (glass != nullptr) {
-			SetWindowPos(
+			elevated::setWindowPos(
 			    glass,
 			    nullptr,
 			    frame.x() + props.rcDestination.left,
@@ -1156,7 +1157,7 @@ bool popCover(
 
 	apply(0, in);
 	auto* above = GetWindow(below, GW_HWNDPREV);
-	SetWindowPos(
+	elevated::setWindowPos(
 	    cover,
 	    above != nullptr ? above : HWND_TOP,
 	    0,
@@ -1165,9 +1166,9 @@ bool popCover(
 	    0,
 	    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE
 	);
-	ShowWindow(cover, SW_SHOWNOACTIVATE);
+	elevated::showWindow(cover, SW_SHOWNOACTIVATE);
 	if (glass != nullptr) {
-		SetWindowPos(glass, cover, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+		elevated::setWindowPos(glass, cover, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
 	}
 	if (shown) shown();
 	DwmFlush();
@@ -1257,11 +1258,11 @@ bool WindowPop::closeOut(HWND hwnd, const std::function<void()>& close) {
 	GetWindowRect(hwnd, &raw);
 	auto away = [hwnd, raw, close]() {
 		auto right = GetSystemMetrics(SM_XVIRTUALSCREEN) + GetSystemMetrics(SM_CXVIRTUALSCREEN);
-		SetWindowPos(hwnd, nullptr, right + 100, raw.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS);
+		elevated::setWindowPos(hwnd, nullptr, right + 100, raw.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS);
 		close();
 		QTimer::singleShot(CLOSE_GIVE_BACK_MS, QCoreApplication::instance(), [hwnd, raw]() {
 			if (!IsWindow(hwnd) || !IsWindowVisible(hwnd)) return;
-			SetWindowPos(hwnd, nullptr, raw.left, raw.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS);
+			elevated::setWindowPos(hwnd, nullptr, raw.left, raw.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS);
 		});
 	};
 	auto popped = popCover(

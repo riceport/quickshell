@@ -1,4 +1,5 @@
 #include "tiling.hpp"
+#include "elevated_helper/client.hpp"
 #include <shellapi.h>
 #include <algorithm>
 #include <array>
@@ -261,7 +262,7 @@ void setFrame(HWND hwnd, const QRect& target, bool tiled = false, const QMargins
 	if (!wait) flags |= SWP_ASYNCWINDOWPOS;
 	if (refreshNativeFrame) flags |= SWP_FRAMECHANGED;
 	else if (tiled) flags |= SWP_NOSENDCHANGING;
-	SetWindowPos(
+	elevated::setWindowPos(
 	    hwnd,
 	    nullptr,
 	    target.left() - left,
@@ -282,7 +283,7 @@ QSize minimumRawSize(HWND hwnd) {
 }
 
 void setRawRect(HWND hwnd, const QRect& rect, bool wait = false) {
-	SetWindowPos(
+	elevated::setWindowPos(
 	    hwnd,
 	    nullptr,
 	    rect.left(),
@@ -455,7 +456,7 @@ HWND lowestTopPanel() {
 void raiseFloat(HWND hwnd, HWND under) {
 	if ((GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0) return;
 	SetPropW(hwnd, FLOAT_TOPMOST_PROP, reinterpret_cast<HANDLE>(1)); // NOLINT(performance-no-int-to-ptr)
-	SetWindowPos(hwnd, under != nullptr ? under : HWND_TOPMOST, 0, 0, 0, 0,
+	elevated::setWindowPos(hwnd, under != nullptr ? under : HWND_TOPMOST, 0, 0, 0, 0,
 	             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS);
 }
 
@@ -466,14 +467,14 @@ void tuckFloatsUnder(HWND under) {
 		if (GetPropW(hwnd, FLOAT_TOPMOST_PROP) != nullptr) above.append(hwnd);
 	}
 	for (auto i = above.size() - 1; i >= 0; i--) {
-		SetWindowPos(above[i], under, 0, 0, 0, 0,
+		elevated::setWindowPos(above[i], under, 0, 0, 0, 0,
 		             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS);
 	}
 }
 
 void lowerFloat(HWND hwnd) {
 	if (RemovePropW(hwnd, FLOAT_TOPMOST_PROP) == nullptr) return;
-	SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0,
+	elevated::setWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0,
 	             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS);
 }
 
@@ -499,7 +500,7 @@ void restorePlacement(HWND hwnd, const QRect& rect) {
 	placement.length = sizeof(placement);
 	if (!GetWindowPlacement(hwnd, &placement)) return;
 	placement.rcNormalPosition = toRECT(rect);
-	SetWindowPlacement(hwnd, &placement);
+	elevated::setWindowPlacement(hwnd, &placement);
 }
 
 tiling::CenterMode centerModeOf(const QString& value) {
@@ -1287,10 +1288,10 @@ void TilingManager::manage(TrackedWindow* window) {
 		                   << "belongs to a more privileged process; it floats.";
 	}
 
-	if (!m.elevated && startup::settled() && window->maximized() && !window->minimized()) {
+	if (!m.stuck() && startup::settled() && window->maximized() && !window->minimized()) {
 		qCDebug(logTiling) << "Window" << window->addressHex() << window->appId()
 		                   << "opened maximized; restoring it to tile it.";
-		ShowWindowAsync(window->hwnd(), SW_RESTORE);
+		elevated::showWindowAsync(window->hwnd(), SW_RESTORE);
 	}
 
 	this->restoreLeftFullscreen(window);
@@ -1381,18 +1382,22 @@ void TilingManager::unmanage(TrackedWindow* window) {
 	if (refocus) this->refocus(from);
 }
 
+bool TilingManager::Managed::stuck() const {
+	return this->elevated && !qs::windows::elevated::available();
+}
+
 TilingManager::State TilingManager::stateOf(const Managed& m) const {
 	auto* window = m.window;
 
 	if (Scratchpad::holds(window)) {
-		if (m.elevated || m.override == Override::Float) return State::Out;
+		if (m.stuck() || m.override == Override::Float) return State::Out;
 		if (m.override != Override::Tile && (m.autoFloat || this->floatsByRule(m))) return State::Out;
 		if (window->minimized() || !Scratchpad::instance()->shown()) return State::Hidden;
 		return State::Tiled;
 	}
 	if (window->desktop() < 0 || window->screen() == nullptr) return State::Out;
 	if (!QGuiApplication::screens().contains(window->screen())) return State::Out;
-	if (m.elevated) return State::Out;
+	if (m.stuck()) return State::Out;
 	if (m.override == Override::Float) return State::Out;
 	if (m.override != Override::Tile && (m.autoFloat || this->floatsByRule(m))) return State::Out;
 
@@ -1636,7 +1641,7 @@ void rememberFullscreen(const TrackedWindow* window, bool fullscreen) {
 bool TilingManager::ignoreMaximize(Managed& m) {
 	auto* window = m.window;
 	auto* hwnd = window->hwnd();
-	if (!window->maximized() || window->minimized() || m.elevated || m.maximizedTile || m.maximizePending
+	if (!window->maximized() || window->minimized() || m.stuck() || m.maximizedTile || m.maximizePending
 	    || !startup::settled() || (GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_CAPTION) != WS_CAPTION)
 		return false;
 	const auto now = QDateTime::currentMSecsSinceEpoch();
@@ -1647,7 +1652,7 @@ bool TilingManager::ignoreMaximize(Managed& m) {
 	qCDebug(logTiling) << "Window" << window->addressHex() << window->appId() << "maximized itself; restoring it";
 	BOOL still = TRUE;
 	DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, &still, sizeof(still));
-	ShowWindowAsync(hwnd, SW_RESTORE);
+	elevated::showWindowAsync(hwnd, SW_RESTORE);
 	QTimer::singleShot(UNMAXIMIZE_SETTLE_MS, window, [hwnd] {
 		BOOL animate = FALSE;
 		DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, &animate, sizeof(animate));
@@ -1697,7 +1702,7 @@ void TilingManager::syncWindow(TrackedWindow* window) {
 			return;
 		}
 
-		auto floated = !window->minimized() && window->desktop() >= 0 && !m.elevated
+		auto floated = !window->minimized() && window->desktop() >= 0 && !m.stuck()
 		            && (!Scratchpad::holds(window) || Scratchpad::instance()->shown());
 		this->takeOut(m);
 		if (floated) this->restoreFloating(m, true);
@@ -2167,7 +2172,7 @@ void TilingManager::applyFloats(Layout* layout, bool presenting) {
 
 bool TilingManager::floats(const Managed& m) const {
 	auto* window = m.window;
-	return m.layout == nullptr && !m.elevated && !window->minimized() && !window->maximized()
+	return m.layout == nullptr && !m.stuck() && !window->minimized() && !window->maximized()
 	    && window->screen() != nullptr && this->stateOf(m) == State::Out
 	    && (Scratchpad::holds(window) ? Scratchpad::instance()->shown() : window->desktop() >= 0);
 }
@@ -2203,7 +2208,7 @@ void TilingManager::coverOthers(Managed& m) {
 		Scratchpad::raiseWindow(m.window->hwnd());
 		return;
 	}
-	SetWindowPos(m.window->hwnd(), HWND_TOP, 0, 0, 0, 0,
+	elevated::setWindowPos(m.window->hwnd(), HWND_TOP, 0, 0, 0, 0,
 	             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS);
 }
 
@@ -2212,7 +2217,7 @@ void TilingManager::dropTopmost(Managed& m) {
 	if (Scratchpad::holds(m.window) || (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) == 0) return;
 	m.wasTopmost = true;
 	SetPropW(hwnd, TOPMOST_PROP, propOf(1));
-	SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0,
+	elevated::setWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0,
 	             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
 }
 
@@ -2220,7 +2225,7 @@ void TilingManager::restoreTopmost(Managed& m) {
 	if (!std::exchange(m.wasTopmost, false)) return;
 	auto* hwnd = m.window->hwnd();
 	RemovePropW(hwnd, TOPMOST_PROP);
-	SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
+	elevated::setWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
 	             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS);
 }
 
@@ -2489,7 +2494,7 @@ void TilingManager::releaseStaged(const QList<HWND>& windows) {
 				this->forgetStage(m);
 				if (Scratchpad::holds(window)) Scratchpad::raiseWindow(window->hwnd());
 				else
-					SetWindowPos(window->hwnd(), HWND_TOP, 0, 0, 0, 0,
+					elevated::setWindowPos(window->hwnd(), HWND_TOP, 0, 0, 0, 0,
 					             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
 			}
 			if ((held || opening) && !m.floatFrame.isNull() && IsWindow(window->hwnd()))
@@ -2505,7 +2510,7 @@ void TilingManager::releaseStaged(const QList<HWND>& windows) {
 		if (m.target.isNull() || this->stateOf(m) != State::Tiled) continue;
 		if (wasStaged && m.layout != nullptr && m.layout->special) Scratchpad::raiseWindow(window->hwnd());
 		else if (wasStaged)
-			SetWindowPos(window->hwnd(), HWND_NOTOPMOST, 0, 0, 0, 0,
+			elevated::setWindowPos(window->hwnd(), HWND_NOTOPMOST, 0, 0, 0, 0,
 			             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
 		if (wasHeld)
 			qCDebug(logTiling) << "Finishing Dwindle contraction" << window->hwnd() << m.target;
@@ -2532,7 +2537,7 @@ bool TilingManager::dwindlePlan(
 		if (window == nullptr) continue;
 		const auto& m = this->managed.at(window);
 		if (this->stateOf(m) == State::Hidden) continue;
-		if (this->stateOf(m) != State::Tiled || m.maximizedTile || m.elevated
+		if (this->stateOf(m) != State::Tiled || m.maximizedTile || m.stuck()
 		    || this->moving.contains(window))
 			return false;
 		auto tile = this->stripTile(layout, window);
@@ -3115,7 +3120,7 @@ void TilingManager::restack() {
 		qCDebug(logTiling) << "Keeping" << hwnd << "under" << search.lowest << windowClass(search.lowest);
 		constexpr UINT flags =
 		    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS;
-		SetWindowPos(hwnd, search.lowest, 0, 0, 0, 0, flags);
+		elevated::setWindowPos(hwnd, search.lowest, 0, 0, 0, 0, flags);
 	}
 }
 
@@ -3526,7 +3531,7 @@ void TilingManager::restoreForCrash() {
 		if (hwnd == nullptr || !IsWindow(hwnd) || IsIconic(hwnd)) continue;
 
 		auto rect = unpackRect(slot.rect.load());
-		SetWindowPos(
+		elevated::setWindowPos(
 		    hwnd,
 		    nullptr,
 		    rect.left(),
@@ -3574,7 +3579,7 @@ void TilingManager::rescueParked() {
 			if (!GetWindowPlacement(hwnd, &placement)) continue;
 			if (MonitorFromRect(&placement.rcNormalPosition, MONITOR_DEFAULTTONULL) != nullptr) continue;
 			placement.rcNormalPosition = toRECT(rect);
-			SetWindowPlacement(hwnd, &placement);
+			elevated::setWindowPlacement(hwnd, &placement);
 			rescued++;
 			continue;
 		}
@@ -3622,7 +3627,7 @@ void TilingManager::yieldFullscreenTo(Managed& m) {
 		}
 		if (fresh && other->borderlessFullscreen()) {
 			constexpr UINT flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
-			SetWindowPos(window->hwnd(), other->hwnd(), 0, 0, 0, 0, flags);
+			elevated::setWindowPos(window->hwnd(), other->hwnd(), 0, 0, 0, 0, flags);
 			other->activate();
 			return;
 		}
@@ -4618,7 +4623,7 @@ bool TilingManager::toggleMaximize(TrackedWindow* window) {
 	auto& m = iter->second;
 	if (this->floats(m)) return this->toggleFloatMaximize(m);
 	if (m.fullscreen() && m.layout != nullptr && !window->minimized()
-	    && this->stateOf(m) == State::Tiled && !m.elevated && DwindleScene::enabled()
+	    && this->stateOf(m) == State::Tiled && !m.stuck() && DwindleScene::enabled()
 	    && this->mAnimateMoves && this->sceneShows(m.layout, this->desktops->currentIndex())) {
 		m.fullscreenWasMaximized = false;
 		this->leaveFullscreen(m);
@@ -4632,7 +4637,7 @@ bool TilingManager::toggleMaximize(TrackedWindow* window) {
 		window->activate();
 		return true;
 	}
-	if (m.layout == nullptr || m.fullscreen() || m.elevated || window->minimized()
+	if (m.layout == nullptr || m.fullscreen() || m.stuck() || window->minimized()
 	    || this->stateOf(m) != State::Tiled)
 		return false;
 	if (DwindleScene::enabled()
@@ -4652,7 +4657,7 @@ bool TilingManager::toggleMaximize(TrackedWindow* window) {
 	auto* hwnd = window->hwnd();
 	m.maximizedTile = !m.maximizedTile;
 	m.maximizePending = false;
-	ShowWindow(hwnd, m.maximizedTile ? SW_MAXIMIZE : SW_RESTORE);
+	elevated::showWindow(hwnd, m.maximizedTile ? SW_MAXIMIZE : SW_RESTORE);
 	this->markLayout(m.layout);
 	window->activate();
 	return true;
@@ -4707,7 +4712,7 @@ void setFullscreenLook(HWND hwnd, bool fullscreen) {
 void TilingManager::restoreLeftFullscreen(TrackedWindow* window) {
 	auto* hwnd = window->hwnd();
 	if (RemovePropW(hwnd, TOPMOST_PROP) != nullptr) {
-		SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
+		elevated::setWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
 		             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS);
 	}
 	auto mark = valueOf(hwnd, FULLSCREEN_PROP);
@@ -4718,7 +4723,7 @@ void TilingManager::restoreLeftFullscreen(TrackedWindow* window) {
 	qCInfo(logTiling) << "Window" << window->addressHex() << window->appId()
 	                  << "was left fullscreen by a previous shell; putting it back.";
 	if (!raw.isEmpty()) setRawRect(hwnd, raw);
-	if (mark == static_cast<int>(LeftMark::FullscreenOverMaximized)) ShowWindowAsync(hwnd, SW_MAXIMIZE);
+	if (mark == static_cast<int>(LeftMark::FullscreenOverMaximized)) elevated::showWindowAsync(hwnd, SW_MAXIMIZE);
 }
 
 bool TilingManager::toggleFullscreen(TrackedWindow* window, bool follow) {
@@ -4730,7 +4735,7 @@ bool TilingManager::toggleFullscreen(TrackedWindow* window, bool follow) {
 	if (!floating) m.mode = nextMode(m.mode, TileModeEvent::Restore);
 
 	if (!m.fullscreen()) {
-		if (m.elevated || window->minimized()) return false;
+		if (m.stuck() || window->minimized()) return false;
 		auto special = Scratchpad::holds(window);
 		auto* scratchpad = Scratchpad::instance();
 		if (special && !scratchpad->shown()) return false;
@@ -4738,7 +4743,7 @@ bool TilingManager::toggleFullscreen(TrackedWindow* window, bool follow) {
 		auto rects = monitorRects(monitor);
 		if (!rects.valid) return false;
 		auto wasMaximized = IsZoomed(hwnd) != FALSE;
-		if (wasMaximized) ShowWindow(hwnd, SW_RESTORE);
+		if (wasMaximized) elevated::showWindow(hwnd, SW_RESTORE);
 		RECT raw {};
 		if (!GetWindowRect(hwnd, &raw)) return false;
 		auto before = QRect(QPoint(raw.left, raw.top), QPoint(raw.right - 1, raw.bottom - 1));
@@ -4806,7 +4811,7 @@ void TilingManager::leaveFullscreen(Managed& m) {
 	const auto floating = this->floats(m) && !m.fullscreenWasMaximized && !m.fullscreenRestore.isNull();
 	if (floating) m.floatFrame = frameFor(hwnd, m.fullscreenRestore);
 	else if (!m.fullscreenRestore.isNull()) setRawRect(hwnd, m.fullscreenRestore);
-	if (m.fullscreenWasMaximized) ShowWindowAsync(hwnd, SW_MAXIMIZE);
+	if (m.fullscreenWasMaximized) elevated::showWindowAsync(hwnd, SW_MAXIMIZE);
 	m.fullscreenRestore = QRect();
 	m.fullscreenWasMaximized = false;
 	m.mode = nextMode(m.mode, TileModeEvent::LeaveFullscreen);
@@ -5022,7 +5027,7 @@ bool TilingManager::setFloating(TrackedWindow* window, bool floating, bool toggl
 	auto& m = iter->second;
 	if (toggle) floating = m.layout != nullptr;
 
-	if (!floating && m.elevated) {
+	if (!floating && m.stuck()) {
 		qCInfo(logTiling) << "Window" << window->addressHex()
 		                  << "belongs to a more privileged process and can't be tiled.";
 		return false;
@@ -5032,7 +5037,7 @@ bool TilingManager::setFloating(TrackedWindow* window, bool floating, bool toggl
 	if (!floating) m.autoFloat = false;
 	if (!floating && !Scratchpad::holds(window) && this->desktops->isWindowPinned(window->hwnd())) {
 		this->desktops->pinWindow(window->hwnd(), false);
-		SetWindowPos(window->hwnd(), HWND_NOTOPMOST, 0, 0, 0, 0,
+		elevated::setWindowPos(window->hwnd(), HWND_NOTOPMOST, 0, 0, 0, 0,
 		             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
 	}
 

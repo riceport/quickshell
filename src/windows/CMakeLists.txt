@@ -1,5 +1,6 @@
 qt_add_library(quickshell-windows STATIC
 	util.cpp
+	elevated_helper/client.cpp
 	startup.cpp
 	appbar.cpp
 	input_mask.cpp
@@ -140,6 +141,11 @@ if (CRASH_HANDLER)
 endif()
 
 add_library(quickshell-windows-init OBJECT init.cpp animation_timing.cpp)
+
+add_executable(quickshell-window-helper WIN32 elevated_helper/helper_main.cpp)
+set_target_properties(quickshell-window-helper PROPERTIES OUTPUT_NAME qs-window-helper RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+target_compile_definitions(quickshell-window-helper PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_link_libraries(quickshell-window-helper PRIVATE advapi32 user32 ole32)
 
 target_link_libraries(quickshell-windows PRIVATE
 	Qt::Quick

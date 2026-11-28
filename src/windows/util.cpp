@@ -291,6 +291,22 @@ bool isMoreElevated(HWND hwnd) {
 	return level > own;
 }
 
+bool isProcessElevated(DWORD pid) {
+	auto* process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+	if (process == nullptr) return false;
+
+	HANDLE token = nullptr;
+	auto opened = OpenProcessToken(process, TOKEN_QUERY, &token) != FALSE;
+	CloseHandle(process);
+	if (!opened) return false;
+
+	TOKEN_ELEVATION elevation {};
+	DWORD size = 0;
+	auto ok = GetTokenInformation(token, TokenElevation, &elevation, sizeof(elevation), &size) != FALSE;
+	CloseHandle(token);
+	return ok && elevation.TokenIsElevated != 0;
+}
+
 bool isTrayHookWindow(HWND hwnd) {
 	return hwnd != nullptr && GetPropW(hwnd, TRAY_HOOK_PROP) != nullptr;
 }

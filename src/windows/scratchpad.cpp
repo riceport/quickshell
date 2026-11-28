@@ -1,4 +1,5 @@
 #include "scratchpad.hpp"
+#include "elevated_helper/client.hpp"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -108,7 +109,7 @@ void forget(HWND hwnd) {
 }
 
 void placeAt(HWND hwnd, HWND insertAfter, const QRect& rect) {
-	SetWindowPos(
+	elevated::setWindowPos(
 	    hwnd,
 	    insertAfter,
 	    rect.x(),
@@ -479,14 +480,14 @@ void Scratchpad::onForeground(HWND hwnd) {
 
 	this->lifted.insert(hwnd);
 	constexpr UINT flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS;
-	SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, flags);
+	elevated::setWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, flags);
 	this->orderTimer.start();
 }
 
 void Scratchpad::dropLifted() {
 	constexpr UINT flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS;
 	for (auto* hwnd: std::as_const(this->lifted)) {
-		if (IsWindow(hwnd)) SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, flags);
+		if (IsWindow(hwnd)) elevated::setWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, flags);
 	}
 	this->lifted.clear();
 }
@@ -528,7 +529,7 @@ void Scratchpad::placeFloating() {
 		if (entry.floating.isEmpty())
 			entry.floating = QRect(QPoint(), QSize(rects.work.width() * 3 / 5, rects.work.height() * 13 / 20));
 		if (!rects.monitor.intersects(entry.floating)) entry.floating.moveCenter(rects.work.center());
-		SetWindowPos(
+		elevated::setWindowPos(
 		    entry.hwnd,
 		    nullptr,
 		    entry.floating.x(),
@@ -551,7 +552,7 @@ void Scratchpad::jumpReal(int offset) {
 				continue;
 			if (!IsWindow(entry.hwnd) || IsIconic(entry.hwnd) || !GetWindowRect(entry.hwnd, &rect))
 				continue;
-			SetWindowPos(
+			elevated::setWindowPos(
 			    entry.hwnd,
 			    nullptr,
 			    rect.left,
@@ -577,7 +578,7 @@ void Scratchpad::slide(bool in) {
 			this->openCover(true);
 		} else {
 			this->openCover(false);
-			if (this->cover != nullptr) ShowWindow(this->cover, SW_SHOWNOACTIVATE);
+			if (this->cover != nullptr) elevated::showWindow(this->cover, SW_SHOWNOACTIVATE);
 			this->jumpReal(this->slideDistance());
 			DwmFlush();
 		}
@@ -678,7 +679,7 @@ void Scratchpad::openCover(bool show) {
 	}
 	this->placeCover();
 	if (!show) return;
-	ShowWindow(this->cover, SW_SHOWNOACTIVATE);
+	elevated::showWindow(this->cover, SW_SHOWNOACTIVATE);
 	DwmFlush();
 }
 
@@ -769,7 +770,7 @@ void Scratchpad::onSlideDone() {
 		this->closeCover();
 		if (this->dim != nullptr && this->dimTarget == 0) {
 			this->dimAlpha = 0;
-			ShowWindow(this->dim, SW_HIDE);
+			elevated::showWindow(this->dim, SW_HIDE);
 		}
 		if (this->phase == ScratchpadPhase::Leaving) this->handle(ScratchpadEvent::Settled);
 		return;
@@ -817,7 +818,7 @@ void Scratchpad::finishHide() {
 	this->dimAlpha = 0;
 	if (this->dim != nullptr) {
 		SetLayeredWindowAttributes(this->dim, 0, 0, LWA_ALPHA);
-		ShowWindow(this->dim, SW_HIDE);
+		elevated::showWindow(this->dim, SW_HIDE);
 	}
 	this->openedDesktop = -1;
 	this->orderTimer.stop();
@@ -833,9 +834,9 @@ void Scratchpad::finishHide() {
 void Scratchpad::park(Entry& entry) {
 	if (!IsWindow(entry.hwnd)) return;
 
-	if (IsZoomed(entry.hwnd)) ShowWindowAsync(entry.hwnd, SW_SHOWNOACTIVATE);
+	if (IsZoomed(entry.hwnd)) elevated::showWindowAsync(entry.hwnd, SW_SHOWNOACTIVATE);
 	auto position = parkPosition();
-	SetWindowPos(
+	elevated::setWindowPos(
 	    entry.hwnd,
 	    HWND_NOTOPMOST,
 	    position.x(),
@@ -851,7 +852,7 @@ void Scratchpad::relayout() {
 	for (auto& entry: this->entries) {
 		if (!IsWindow(entry.hwnd)) continue;
 		if (this->shown()) {
-			if (IsZoomed(entry.hwnd)) ShowWindowAsync(entry.hwnd, SW_SHOWNOACTIVATE);
+			if (IsZoomed(entry.hwnd)) elevated::showWindowAsync(entry.hwnd, SW_SHOWNOACTIVATE);
 		}
 		if (tiling != nullptr) tiling->markWindow(entry.window);
 	}
@@ -926,7 +927,7 @@ void Scratchpad::placeDim() {
 	auto work = monitorRects(this->mMonitor).work;
 	if (this->dim == nullptr || work.isEmpty()) return;
 
-	SetWindowPos(
+	elevated::setWindowPos(
 	    this->dim,
 	    nullptr,
 	    work.x(),
@@ -938,7 +939,7 @@ void Scratchpad::placeDim() {
 	auto chain = this->layerChain();
 	if (!chain.contains(this->dim)) chain.append(this->dim);
 	layers::apply(chain);
-	ShowWindow(this->dim, SW_SHOWNOACTIVATE);
+	elevated::showWindow(this->dim, SW_SHOWNOACTIVATE);
 	this->order();
 }
 
@@ -968,7 +969,7 @@ void Scratchpad::stepDim() {
 
 	if (this->dimAlpha == this->dimTarget) {
 		this->dimTimer.stop();
-		if (this->dimAlpha == 0) ShowWindow(this->dim, SW_HIDE);
+		if (this->dimAlpha == 0) elevated::showWindow(this->dim, SW_HIDE);
 	}
 }
 

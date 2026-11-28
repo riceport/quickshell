@@ -1,4 +1,5 @@
 #include "window_tracker.hpp"
+#include "elevated_helper/client.hpp"
 #include <atomic>
 #include <mutex>
 #include <string>
@@ -101,7 +102,7 @@ void parkEarly(HWND hwnd, bool again = false) {
 		}
 	}
 	auto y = parkedTop();
-	SetWindowPos(
+	elevated::setWindowPos(
 	    hwnd,
 	    nullptr,
 	    rect.left,
@@ -114,7 +115,7 @@ void parkEarly(HWND hwnd, bool again = false) {
 
 void putBack(HWND hwnd, const RECT& rect) {
 	if (!IsWindow(hwnd)) return;
-	SetWindowPos(
+	elevated::setWindowPos(
 	    hwnd,
 	    nullptr,
 	    rect.left,
@@ -472,7 +473,7 @@ void TrackedWindow::activate(bool followDesktop) {
 }
 
 void TrackedWindow::raise() {
-	if (IsIconic(this->mHwnd) && !ShowWindowAsync(this->mHwnd, SW_RESTORE)) {
+	if (IsIconic(this->mHwnd) && !elevated::showWindowAsync(this->mHwnd, SW_RESTORE)) {
 		SwitchToThisWindow(this->mHwnd, TRUE);
 		return;
 	}
@@ -533,7 +534,7 @@ void TrackedWindow::fullscreenOn(QScreen* screen) {
 		}
 
 		SetWindowLongPtrW(this->mHwnd, GWL_STYLE, backup.style);
-		SetWindowPos(
+		elevated::setWindowPos(
 		    this->mHwnd,
 		    nullptr,
 		    backup.rect.left,
@@ -556,10 +557,10 @@ void TrackedWindow::fullscreenOn(QScreen* screen) {
 		backup.active = true;
 	}
 
-	if (IsZoomed(this->mHwnd)) ShowWindowAsync(this->mHwnd, SW_RESTORE);
+	if (IsZoomed(this->mHwnd)) elevated::showWindowAsync(this->mHwnd, SW_RESTORE);
 
 	SetWindowLongPtrW(this->mHwnd, GWL_STYLE, backup.style & ~(WS_CAPTION | WS_THICKFRAME));
-	SetWindowPos(
+	elevated::setWindowPos(
 	    this->mHwnd,
 	    HWND_TOP,
 	    rects.monitor.left(),
@@ -594,7 +595,7 @@ void TrackedWindow::moveTo(const QPoint& logical) {
 		frame = raw;
 	}
 
-	SetWindowPos(
+	elevated::setWindowPos(
 	    this->mHwnd,
 	    nullptr,
 	    physical.x() - (frame.left - raw.left),

@@ -51,10 +51,23 @@ constexpr double CURVE_X1 = 0.1;
 constexpr double CURVE_Y1 = 1.0;
 constexpr double CURVE_X2 = 0.0;
 constexpr double CURVE_Y2 = 1.0;
+// end-4's specialWorkspaceOut: 120 ms, emphasizedAccel, sliding down a whole monitor.
+constexpr double SPECIAL_OUT_MS = 120;
 
 double bezier(double a, double b, double t) {
 	auto u = 1.0 - t;
 	return 3 * u * u * t * a + 3 * u * t * t * b + t * t * t;
+}
+
+double curveAt(double x1, double y1, double x2, double y2, double x) {
+	auto lo = 0.0;
+	auto hi = 1.0;
+	for (auto i = 0; i < 40; i++) {
+		auto mid = (lo + hi) / 2;
+		if (bezier(x1, x2, mid) < x) lo = mid;
+		else hi = mid;
+	}
+	return bezier(y1, y2, (lo + hi) / 2);
 }
 
 double ease(double x) {
@@ -418,9 +431,11 @@ bool DesktopSlide::start(qsizetype from, qsizetype to) {
 		return false;
 	}
 	this->retarget(to);
+	this->addSpecial();
 
 	this->carryPanels();
 	this->layoutThumbs(0);
+	this->layoutSpecial();
 	ShowWindow(this->overlay, SW_SHOWNOACTIVATE);
 	InactiveDim::instance()->stepAside();
 	DwmFlush();
@@ -846,6 +861,68 @@ bool DesktopSlide::addLiveDesktop(qsizetype desktop) {
 	return complete;
 }
 
+// Special hides at once when a switch is asked for (its windows are pinned to every desktop and
+// would otherwise ride along); the slide draws them leaving instead, above the desktops.
+void DesktopSlide::addSpecial() {
+	auto* pad = Scratchpad::instance();
+	auto* tracker = WindowTracker::instance();
+	if (pad == nullptr || tracker == nullptr || !pad->shown() || this->overlay == nullptr) return;
+	const auto windows = topLevelWindows();
+	QList<Thumb> added;
+	for (auto i = windows.size() - 1; i >= 0; i--) {
+		auto* hwnd = windows[i];
+		auto* window = tracker->windowFor(hwnd);
+		if (window == nullptr || !Scratchpad::holds(window) || window->minimized()) continue;
+		auto rect = rectOf(hwnd);
+		if (!rect.intersects(this->monitor)) continue;
+		auto source = sourceOf(hwnd, rect);
+		auto local = source.translated(rect.topLeft() - this->monitor.topLeft());
+		HTHUMBNAIL thumbnail = nullptr;
+		if (FAILED(DwmRegisterThumbnail(this->overlay, hwnd, &thumbnail))) continue;
+		DWM_THUMBNAIL_PROPERTIES props {};
+		props.dwFlags = DWM_TNP_RECTSOURCE | DWM_TNP_VISIBLE | DWM_TNP_OPACITY;
+		props.rcSource = toRect(source);
+		props.fVisible = FALSE;
+		props.opacity = 255;
+		if (FAILED(DwmUpdateThumbnailProperties(thumbnail, &props))) {
+			DwmUnregisterThumbnail(thumbnail);
+			continue;
+		}
+		added.append({.thumbnail = thumbnail, .rect = local, .window = hwnd, .source = source});
+	}
+	auto lock = std::lock_guard(this->mutex);
+	if (this->specialThumbs.isEmpty()) this->specialStart = std::chrono::steady_clock::now();
+	this->specialThumbs.append(added);
+}
+
+void DesktopSlide::layoutSpecial() {
+	if (this->specialThumbs.isEmpty()) return;
+	// Its own clock: the slide restarts its clock whenever it retargets to another desktop.
+	const auto elapsed =
+	    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - this->specialStart).count();
+	const auto viewport = QRect(QPoint(), this->monitor.size());
+	const auto progress = std::clamp(elapsed / SPECIAL_OUT_MS, 0.0, 1.0);
+	const auto drop = static_cast<int>(std::lround(curveAt(0.3, 0.0, 0.8, 0.15, progress) * viewport.height()));
+	for (auto& thumb: this->specialThumbs) {
+		auto rect = thumb.rect.translated(0, drop);
+		auto visible = progress < 1.0 && rect.intersects(viewport) ? rect : QRect();
+		if (visible == thumb.visible) continue;
+		DWM_THUMBNAIL_PROPERTIES props {};
+		props.dwFlags = DWM_TNP_VISIBLE;
+		props.fVisible = visible.isEmpty() ? FALSE : TRUE;
+		if (props.fVisible) {
+			props.dwFlags |= DWM_TNP_RECTDESTINATION;
+			props.rcDestination = toRect(rect);
+		}
+		if (SUCCEEDED(DwmUpdateThumbnailProperties(thumb.thumbnail, &props))) thumb.visible = visible;
+	}
+}
+
+void DesktopSlide::releaseSpecial() {
+	for (const auto& thumb: this->specialThumbs) DwmUnregisterThumbnail(thumb.thumbnail);
+	this->specialThumbs.clear();
+}
+
 void DesktopSlide::layoutThumbs(double camera) {
 	const auto viewport = QRect(QPoint(), this->monitor.size());
 	auto panelsLeft = 0;
@@ -911,6 +988,7 @@ void DesktopSlide::run() {
 		auto progress = std::clamp(elapsed / SLIDE_MS, 0.0, 1.0);
 		auto camera = this->cameraFrom + (this->cameraTo - this->cameraFrom) * ease(progress);
 		this->layoutThumbs(this->manual ? this->manualCamera : camera);
+		this->layoutSpecial();
 		if (this->manual) continue;
 
 		if (elapsed >= COMMIT_MS && !this->commitSent) {
@@ -1122,6 +1200,7 @@ void DesktopSlide::finish() {
 	}
 	for (const auto& thumb: this->thumbs) this->releaseThumb(thumb);
 	this->thumbs.clear();
+	this->releaseSpecial();
 	this->bases.clear();
 	this->target = -1;
 	this->settledSent = false;

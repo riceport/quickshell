@@ -924,16 +924,18 @@ void Scratchpad::showDim() {
 }
 
 void Scratchpad::placeDim() {
-	auto work = monitorRects(this->mMonitor).work;
-	if (this->dim == nullptr || work.isEmpty()) return;
+	// The whole monitor, like Hyprland's dim_special: the bar stays above it, and the gaps of a
+	// hug or floating bar are dimmed too instead of leaving an undimmed strip around it.
+	auto area = monitorRects(this->mMonitor).monitor;
+	if (this->dim == nullptr || area.isEmpty()) return;
 
 	elevated::setWindowPos(
 	    this->dim,
 	    nullptr,
-	    work.x(),
-	    work.y(),
-	    work.width(),
-	    work.height(),
+	    area.x(),
+	    area.y(),
+	    area.width(),
+	    area.height(),
 	    SWP_NOZORDER | SWP_NOACTIVATE
 	);
 	auto chain = this->layerChain();

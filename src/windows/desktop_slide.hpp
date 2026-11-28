@@ -70,6 +70,9 @@ private:
 	bool start(qsizetype from, qsizetype to);
 	void retarget(qsizetype to);
 	bool addLiveDesktop(qsizetype desktop);
+	void addSpecial();
+	void layoutSpecial();
+	void releaseSpecial();
 	void warmLiveThumbs();
 	bool prepareLiveOverlay(const QRect& monitor, const QList<HWND>& windows);
 	HTHUMBNAIL liveThumbnail(HWND window);
@@ -102,6 +105,9 @@ private:
 
 	std::mutex mutex;
 	QList<Thumb> thumbs;
+	// Special's windows leaving downward over the slide, as Hyprland's specialWorkspaceOut.
+	QList<Thumb> specialThumbs;
+	std::chrono::steady_clock::time_point specialStart;
 	QHash<qsizetype, int> bases;
 	qsizetype target = -1;
 	double cameraFrom = 0;

@@ -3920,8 +3920,11 @@ void TilingManager::onMoveSizeStarted(TrackedWindow* window) {
 	this->restoreTinyCorners(iter->second);
 
 	auto state = this->stateOf(iter->second);
+	qCDebug(logTiling) << "Native move/size started on" << window->addressHex() << "state" << static_cast<int>(state);
 	if (state != State::Tiled && !(state == State::Suspended && window->maximized())) return;
 	this->clearMaximized(iter->second.layout, nullptr, true);
+	RemovePropW(window->hwnd(), L"qs.tw");
+	RemovePropW(window->hwnd(), L"qs.th");
 
 	this->dragging = window;
 	this->dragOrigin = this->managedFrame(iter->second);
@@ -3966,6 +3969,8 @@ void TilingManager::onMoveSizeEnded(TrackedWindow* window) {
 		return;
 	}
 	this->restackTimer.start();
+	qCDebug(logTiling) << "Native move/size ended on" << (window != nullptr ? window->addressHex() : QString())
+	                   << "tracked drag" << (this->dragging == window);
 	if (window != this->dragging) return;
 	this->dragging = nullptr;
 	const auto origin = std::exchange(this->dragOrigin, QRect());
@@ -3995,6 +4000,8 @@ void TilingManager::onMoveSizeEnded(TrackedWindow* window) {
 	auto resized = qAbs(frame.width() - target.width()) > EDGE_TOLERANCE
 	            || qAbs(frame.height() - target.height()) > EDGE_TOLERANCE;
 
+	qCDebug(logTiling) << "Native move/size result" << window->addressHex() << "origin" << origin << "target" << target
+	                   << "frame" << frame << "moved" << moved << "resized" << resized;
 	if (moved == 0) {
 		this->markLayout(m.layout);
 		return;
@@ -4011,6 +4018,8 @@ void TilingManager::onMoveSizeEnded(TrackedWindow* window) {
 	auto in = toPhysical(this->mGapsIn, layout->screen->devicePixelRatio());
 	auto id = idOf(window);
 
+	qCDebug(logTiling) << "Resized tile" << window->addressHex() << "from" << target << "to" << frame << "edges" << movedLeft
+	                   << movedTop << movedRight << movedBottom;
 	if (movedLeft) layout->tree->moveEdge(id, Edge::Left, frame.left() - in);
 	if (movedRight) layout->tree->moveEdge(id, Edge::Right, rightOf(frame) + in);
 	if (movedTop) layout->tree->moveEdge(id, Edge::Top, frame.top() - in);

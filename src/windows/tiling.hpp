@@ -449,6 +449,7 @@ private:
 	QSet<Layout*> dirtyLayouts;
 	QSet<TrackedWindow*> unverified;
 	TrackedWindow* dragging = nullptr;
+	bool liveResizing = false;
 	QRect dragOrigin;
 	QPointer<TrackedWindow> detached;
 	QSet<HWND> looseFloats;

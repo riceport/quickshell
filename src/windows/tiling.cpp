@@ -2105,7 +2105,7 @@ void TilingManager::apply(Layout* layout) {
 
 	for (auto id: layout->tree->ids()) {
 		auto* window = this->windowOf(id);
-		if (window != nullptr && window == this->dragging) {
+		if (window != nullptr && window == this->dragging && this->liveResizing) {
 			auto* hwnd = window->hwnd();
 			const auto raw = rawFor(hwnd, this->tileRect(layout, window));
 			SetPropW(hwnd, L"qs.gx", reinterpret_cast<HANDLE>(static_cast<INT_PTR>(raw.left())));  // NOLINT(performance-no-int-to-ptr)
@@ -2924,7 +2924,7 @@ void TilingManager::place(Managed& m, const QRect& tile) {
 }
 
 void TilingManager::send(Managed& m, const QRect& frame, bool refreshNativeFrame) {
-	if (this->dragging != nullptr && m.window != this->dragging) {
+	if (this->dragging != nullptr && this->liveResizing && m.window != this->dragging) {
 		auto* hwnd = m.window->hwnd();
 		const auto raw = rawFor(hwnd, m.target);
 		SetPropW(hwnd, L"qs.gx", reinterpret_cast<HANDLE>(static_cast<INT_PTR>(raw.left())));  // NOLINT(performance-no-int-to-ptr)
@@ -3996,6 +3996,7 @@ void TilingManager::onMoveSizeEnded(TrackedWindow* window) {
 	                   << "tracked drag" << (this->dragging == window);
 	if (window != this->dragging) return;
 	this->dragging = nullptr;
+	this->liveResizing = false;
 	for (const auto& [other, om]: this->managed) {
 		auto* hwnd = other->hwnd();
 		RemovePropW(hwnd, L"qs.drag");
@@ -4076,6 +4077,7 @@ void TilingManager::resizeLive(TrackedWindow* window) {
 	const auto resized = qAbs(frame.width() - target.width()) > EDGE_TOLERANCE
 	                  || qAbs(frame.height() - target.height()) > EDGE_TOLERANCE;
 	if (moved == 0 || moved == 4 || !resized) return;
+	this->liveResizing = true;
 
 	auto* layout = m.layout;
 	const auto in = toPhysical(this->mGapsIn, layout->screen->devicePixelRatio());

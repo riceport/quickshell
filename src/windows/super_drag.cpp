@@ -1009,6 +1009,9 @@ bool SuperDragManager::onWheel(WPARAM message, const MSLLHOOKSTRUCT* info) {
 		if (isDown(VK_CONTROL) || isDown(VK_MENU) || isDown(VK_SHIFT)) return false;
 	}
 
+	auto* gui = gGuiWindow.load();
+	if (gui == nullptr) return false;
+
 	auto delta = static_cast<qint32>(static_cast<SHORT>(HIWORD(info->mouseData)));
 	auto step = horizontal ? delta : -delta;
 	auto& hook = gHook;
@@ -1023,29 +1026,23 @@ bool SuperDragManager::onWheel(WPARAM message, const MSLLHOOKSTRUCT* info) {
 
 	if (columns != 0) {
 		hook.wheel -= columns * WHEEL_DELTA;
+		auto wheelMessage = WM_SD_WHEEL;
+		auto target = static_cast<LPARAM>(pack(info->pt));
 		if (workspaces) {
 			auto bind = isDown(VK_SHIFT) || isDown(VK_MENU) ? WheelBind::MoveWindow
 			          : isDown(VK_CONTROL)                  ? WheelBind::OccupiedWorkspace
 			                                                : WheelBind::Workspace;
-			if (auto* gui = gGuiWindow.load()) {
-				PostMessageW(
-				    gui,
-				    WM_SD_WORKSPACE_WHEEL,
-				    static_cast<WPARAM>(static_cast<INT_PTR>(columns)),
-				    static_cast<LPARAM>(bind)
-				);
-			}
-		} else if (auto* gui = gGuiWindow.load()) {
-			PostMessageW(
-			    gui,
-			    WM_SD_WHEEL,
-			    static_cast<WPARAM>(static_cast<INT_PTR>(columns)),
-			    static_cast<LPARAM>(pack(info->pt))
-			);
+			wheelMessage = WM_SD_WORKSPACE_WHEEL;
+			target = static_cast<LPARAM>(bind);
+		}
+
+		if (!PostMessageW(gui, wheelMessage, static_cast<WPARAM>(static_cast<INT_PTR>(columns)), target)) {
+			hook.wheel = 0;
+			return false;
 		}
 	}
 
-	hotkeys::KeyboardHook::maskSuper();
+	hotkeys::KeyboardHook::noteSuperChord();
 	return true;
 }
 

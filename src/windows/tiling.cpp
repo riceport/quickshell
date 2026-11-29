@@ -571,8 +571,10 @@ TilingManager::TilingManager() {
 		}
 		const auto now = GetTickCount64();
 		if (!ready && (this->nativeClipLastRequested == 0 || now - this->nativeClipLastRequested >= 30000)) {
-			this->nativeClipLastRequested = now;
-			elevated::controlDwmClip(true);
+			// A fresh installation can start the shell before its elevated
+			// helper is registered. Retry connection promptly until the
+			// helper accepts the request, then give symbol resolution time.
+			if (elevated::controlDwmClip(true)) this->nativeClipLastRequested = now;
 		}
 	});
 	QObject::connect(&this->coverFadeTimer, &QTimer::timeout, this, [this]() {
@@ -631,10 +633,11 @@ void TilingManager::setEnabled(bool enabled) {
 			return;
 		}
 		this->nativeClipWasReady = dwmClipsOversizedTiles();
-		this->nativeClipLastRequested = GetTickCount64();
+		this->nativeClipLastRequested = 0;
 		this->nativeClipTimer.start();
 		QTimer::singleShot(0, this, [this]() {
-			if (this->mEnabled) elevated::controlDwmClip(true);
+			if (this->mEnabled && elevated::controlDwmClip(true))
+				this->nativeClipLastRequested = GetTickCount64();
 		});
 		if (this->mSuppressWindowShadows) setWindowShadowsSuppressed(true);
 	} else {

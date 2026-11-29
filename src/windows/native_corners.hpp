@@ -32,6 +32,10 @@ public:
 	~NativeScreenCorners() override;
 	Q_DISABLE_COPY_MOVE(NativeScreenCorners);
 
+	// Screen corners are native HWNDs, not PanelWindows. Keep them above
+	// workspace covers and shell popups whenever the panel stack is restacked.
+	static void restackAll();
+
 	[[nodiscard]] QString screenName() const { return this->mScreenName; }
 	void setScreenName(const QString& name);
 	[[nodiscard]] qint32 radius() const { return this->mRadius; }

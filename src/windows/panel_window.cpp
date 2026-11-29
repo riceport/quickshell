@@ -47,6 +47,7 @@
 #include "desktop_host.hpp"
 #include "dwindle_scene.hpp"
 #include "input_mask.hpp"
+#include "native_corners.hpp"
 #include "panel_animation.hpp"
 #include "panel_effects.hpp"
 #include "startup.hpp"
@@ -308,12 +309,12 @@ public:
 
 	void removePanel(WinPanelWindow* panel) { this->mPanels.removeOne(panel); }
 
-	void restack(HWND hwnd, HWND insertAfter, bool raiseOverlays) {
+	void restack(HWND hwnd, HWND insertAfter, bool raiseOverlays, bool forceTop = false) {
 		constexpr UINT flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
 
 		QList<HWND> ownAbove;
 		auto inPlace = false;
-		if (insertAfter == HWND_TOPMOST) inPlace = onTopOfOthers(hwnd, ownAbove);
+		if (insertAfter == HWND_TOPMOST) inPlace = !forceTop && onTopOfOthers(hwnd, ownAbove);
 		else if (insertAfter == HWND_BOTTOM) inPlace = onlyBelow(hwnd, &isOwnProcessWindow);
 
 		QList<HWND> overlays;
@@ -1070,6 +1071,8 @@ void WinPanelWindow::updateLayer() {
 
 	auto layer = this->bLayer.value();
 	auto* hwnd = this->hwnd();
+	const bool screenFrame = this->bNamespace.value() == QStringLiteral("quickshell:screenframe")
+	                      || this->bNamespace.value() == QStringLiteral("quickshell:screenframe-corner");
 
 	if (hwnd != nullptr) this->updateEmbedding();
 
@@ -1109,12 +1112,12 @@ void WinPanelWindow::updateLayer() {
 			return;
 		}
 		auto delayingBar = stack->barLeavingScreen(*this);
-		auto behind = ((stack->fullscreenAppActive() && !gCoverActive && !stack->dwindleBarAbove(*this))
-		               || stack->shellFullscreen(hwnd)) && !delayingBar && !holdingBar;
-		// Stationary screen decorations must not disappear during workspace transitions.
-		const bool screenFrame = this->bNamespace.value() == QStringLiteral("quickshell:screenframe")
-		                      || this->bNamespace.value() == QStringLiteral("quickshell:screenframe-corner");
-		behind = behind || (gCoverOverPanels && !screenFrame);
+		// Screen borders are not application panels; fullscreen transitions,
+		// workspace covers, and shell popups must not demote them.
+		auto behind = !screenFrame
+		           && ((((stack->fullscreenAppActive() && !gCoverActive && !stack->dwindleBarAbove(*this))
+		                  || stack->shellFullscreen(hwnd)) && !delayingBar && !holdingBar)
+		               || gCoverOverPanels);
 		insertAfter = behind ? HWND_BOTTOM : HWND_TOPMOST;
 	}
 		break;
@@ -1122,7 +1125,7 @@ void WinPanelWindow::updateLayer() {
 	}
 
 	auto* stack = WinPanelStack::instance();
-	stack->restack(hwnd, insertAfter, layer != PanelLayer::Overlay);
+	stack->restack(hwnd, insertAfter, layer != PanelLayer::Overlay && !screenFrame, screenFrame);
 	if (layer == PanelLayer::Bottom) stack->lowerBackgrounds();
 
 	InputMaskTracker::instance()->refresh();
@@ -1183,6 +1186,7 @@ void WinPanelWindow::restackScreenDecorations() {
 		    && panel->bNamespace.value() != QStringLiteral("quickshell:screenframe-corner")) continue;
 		if (panel->hwnd() != nullptr && IsWindowVisible(panel->hwnd())) panel->updateLayer();
 	}
+	NativeScreenCorners::restackAll();
 }
 
 void WinPanelWindow::workAreaPolicyChanged() {

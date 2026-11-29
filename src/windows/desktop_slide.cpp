@@ -1114,6 +1114,7 @@ void DesktopSlide::placeUnderPanels() {
 		);
 		qCInfo(logSlide) << "A window was over the cover; put the cover over everything";
 	}
+	WinPanelWindow::restackScreenDecorations();
 }
 
 void DesktopSlide::prepareBackdrop() {

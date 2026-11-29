@@ -103,6 +103,11 @@ DecorationManager::DecorationManager(QObject* parent): QObject(parent) {
 	this->pendingTimer = new QTimer(this);
 	this->pendingTimer->setInterval(2000);
 	QObject::connect(this->pendingTimer, &QTimer::timeout, this, &DecorationManager::retryPending);
+	// The initial QML values (environment / 18px) equal the C++ defaults, so
+	// their property setters intentionally do nothing. Publish those defaults
+	// before the native DWM clip starts and apply them once the event loop runs.
+	this->publishCornerRadius();
+	QTimer::singleShot(0, this, &DecorationManager::update);
 	QObject::connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this, [this]() {
 		this->restoreAll();
 		this->stop();

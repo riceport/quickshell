@@ -15,6 +15,7 @@
 #include "window_tracker.hpp"
 
 #include <dwmapi.h>
+#include <sddl.h>
 
 namespace qs::windows {
 
@@ -161,16 +162,50 @@ void DecorationManager::setInactiveColor(const QColor& color) {
 
 void DecorationManager::setCorners(const QString& corners) {
 	auto value = corners.trimmed();
-	if (value != QStringLiteral("round") && value != QStringLiteral("roundSmall")
-	    && value != QStringLiteral("square"))
-	{
-		value = QStringLiteral("default");
+	if (value != QStringLiteral("environment") && value != QStringLiteral("custom")) {
+		value = QStringLiteral("windows");
 	}
 
 	if (value == this->mCorners) return;
 	this->mCorners = value;
+	this->publishCornerRadius();
+	this->mRefreshCorners = true;
 	this->update();
+	this->mRefreshCorners = false;
 	emit this->cornersChanged();
+}
+
+void DecorationManager::setCornerRadius(int radius) {
+	radius = qBound(0, radius, 200);
+	if (radius == this->mCornerRadius) return;
+	this->mCornerRadius = radius;
+	this->publishCornerRadius();
+	this->mRefreshCorners = true;
+	this->update();
+	this->mRefreshCorners = false;
+	emit this->cornerRadiusChanged();
+}
+
+void DecorationManager::publishCornerRadius() {
+	static LONG* view = nullptr;
+	if (view == nullptr) {
+		PSECURITY_DESCRIPTOR descriptor = nullptr;
+		if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
+		        L"D:(A;;GR;;;WD)(A;;GA;;;OW)", SDDL_REVISION_1, &descriptor, nullptr
+		    ))
+			return;
+		SECURITY_ATTRIBUTES attributes {sizeof(attributes), descriptor, FALSE};
+		auto* mapping = CreateFileMappingW(
+		    INVALID_HANDLE_VALUE, &attributes, PAGE_READWRITE, 0, 2 * sizeof(LONG), L"Local\\RiceportDecorations"
+		);
+		LocalFree(descriptor);
+		if (mapping == nullptr) return;
+		view = static_cast<LONG*>(MapViewOfFile(mapping, FILE_MAP_WRITE, 0, 0, 2 * sizeof(LONG)));
+		if (view == nullptr) return;
+	}
+	const auto radius = this->mCorners == QStringLiteral("windows") ? 0 : this->mCornerRadius;
+	InterlockedExchange(view, radius);
+	InterlockedExchange(view + 1, this->borderMode() == BorderMode::None ? 1 : 0);
 }
 
 void DecorationManager::setActiveOpacity(qreal opacity) {
@@ -196,10 +231,8 @@ DecorationManager::BorderMode DecorationManager::borderMode() const {
 }
 
 DWORD DecorationManager::cornerPreference() const {
-	if (this->mCorners == QStringLiteral("round")) return DWMWCP_ROUND;
-	if (this->mCorners == QStringLiteral("roundSmall")) return DWMWCP_ROUNDSMALL;
-	if (this->mCorners == QStringLiteral("square")) return DWMWCP_DONOTROUND;
-	return DWMWCP_DEFAULT;
+	if (this->mCorners == QStringLiteral("windows")) return DWMWCP_DEFAULT;
+	return DWMWCP_ROUND;
 }
 
 bool DecorationManager::overriding() const {
@@ -218,6 +251,7 @@ BYTE DecorationManager::alphaFor(bool active) const {
 }
 
 void DecorationManager::update() {
+	this->publishCornerRadius();
 	auto supported = DecorationManager::supported();
 	auto borders = supported && this->borderMode() != BorderMode::System;
 	auto corners = supported && this->cornerPreference() != DWMWCP_DEFAULT;
@@ -314,20 +348,13 @@ void DecorationManager::apply(TrackedWindow* window) {
 	auto covering = supported && window->fullscreen();
 	if (covering) mode = BorderMode::None;
 
-	if (!tinyRoundedTile && mode != BorderMode::System) {
-		auto value = mode == BorderMode::None ? DWMWA_COLOR_NONE : colorRef(color);
-		if ((!state.border || state.color != value) && setBorder(hwnd, value)) {
-			state.border = true;
-			state.color = value;
-		}
-	} else if (!tinyRoundedTile && state.border) {
-		setBorder(hwnd, DWMWA_COLOR_DEFAULT);
-		state.border = false;
-	}
-
 	auto preference = supported ? this->cornerPreference() : DWORD(DWMWCP_DEFAULT);
 	if (covering) preference = DWMWCP_DONOTROUND;
 	if (!tinyRoundedTile && preference != DWMWCP_DEFAULT) {
+		if (this->mRefreshCorners && state.corner && setCorner(hwnd, DWMWCP_DONOTROUND)) {
+			state.corner = false;
+			state.border = false;
+		}
 		if ((!state.corner || state.preference != preference) && setCorner(hwnd, preference)) {
 			state.corner = true;
 			state.preference = preference;
@@ -335,6 +362,17 @@ void DecorationManager::apply(TrackedWindow* window) {
 	} else if (!tinyRoundedTile && state.corner) {
 		setCorner(hwnd, DWMWCP_DEFAULT);
 		state.corner = false;
+	}
+
+	if (!tinyRoundedTile && mode != BorderMode::System) {
+		auto value = mode == BorderMode::None ? DWMWA_COLOR_NONE : colorRef(color);
+		if (setBorder(hwnd, value)) {
+			state.border = true;
+			state.color = value;
+		}
+	} else if (!tinyRoundedTile && state.border) {
+		setBorder(hwnd, DWMWA_COLOR_DEFAULT);
+		state.border = false;
 	}
 
 	if (state.addedLayered && !layered(hwnd)) {

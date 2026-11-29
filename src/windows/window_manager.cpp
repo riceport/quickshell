@@ -439,6 +439,7 @@ WindowManager::WindowManager(QObject* parent): QObject(parent) {
 	QObject::connect(decorations, &DecorationManager::activeColorChanged, this, &WindowManager::activeBorderColorChanged);
 	QObject::connect(decorations, &DecorationManager::inactiveColorChanged, this, &WindowManager::inactiveBorderColorChanged);
 	QObject::connect(decorations, &DecorationManager::cornersChanged, this, &WindowManager::cornersChanged);
+	QObject::connect(decorations, &DecorationManager::cornerRadiusChanged, this, &WindowManager::cornerRadiusChanged);
 	QObject::connect(decorations, &DecorationManager::activeOpacityChanged, this, &WindowManager::activeOpacityChanged);
 	QObject::connect(decorations, &DecorationManager::inactiveOpacityChanged, this, &WindowManager::inactiveOpacityChanged);
 	QObject::connect(behavior, &WorkspaceBehavior::backAndForthChanged, this, &WindowManager::workspaceBackAndForthChanged);
@@ -470,6 +471,8 @@ void WindowManager::setInactiveBorderColor(const QColor& color) {
 }
 
 QString WindowManager::corners() const { return DecorationManager::instance()->corners(); }
+int WindowManager::cornerRadius() const { return DecorationManager::instance()->cornerRadius(); }
+void WindowManager::setCornerRadius(int radius) { DecorationManager::instance()->setCornerRadius(radius); }
 void WindowManager::setCorners(const QString& corners) {
 	DecorationManager::instance()->setCorners(corners);
 }

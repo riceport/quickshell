@@ -37,6 +37,8 @@ public:
 	void setInactiveColor(const QColor& color);
 	[[nodiscard]] QString corners() const { return this->mCorners; }
 	void setCorners(const QString& corners);
+	[[nodiscard]] int cornerRadius() const { return this->mCornerRadius; }
+	void setCornerRadius(int radius);
 	[[nodiscard]] qreal activeOpacity() const { return this->mActiveOpacity; }
 	void setActiveOpacity(qreal opacity);
 	[[nodiscard]] qreal inactiveOpacity() const { return this->mInactiveOpacity; }
@@ -47,6 +49,7 @@ signals:
 	void activeColorChanged();
 	void inactiveColorChanged();
 	void cornersChanged();
+	void cornerRadiusChanged();
 	void activeOpacityChanged();
 	void inactiveOpacityChanged();
 
@@ -99,7 +102,10 @@ private:
 	QString mBorders = QStringLiteral("system");
 	QColor mActiveColor;
 	QColor mInactiveColor;
-	QString mCorners = QStringLiteral("default");
+	QString mCorners = QStringLiteral("environment");
+	int mCornerRadius = 18;
+	bool mRefreshCorners = false;
+	void publishCornerRadius();
 	qreal mActiveOpacity = 1;
 	qreal mInactiveOpacity = 1;
 };

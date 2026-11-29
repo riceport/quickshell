@@ -92,6 +92,7 @@ class WindowManager: public QObject {
 	Q_PROPERTY(QColor activeBorderColor READ activeBorderColor WRITE setActiveBorderColor NOTIFY activeBorderColorChanged);
 	Q_PROPERTY(QColor inactiveBorderColor READ inactiveBorderColor WRITE setInactiveBorderColor NOTIFY inactiveBorderColorChanged);
 	Q_PROPERTY(QString corners READ corners WRITE setCorners NOTIFY cornersChanged);
+	Q_PROPERTY(int cornerRadius READ cornerRadius WRITE setCornerRadius NOTIFY cornerRadiusChanged);
 	Q_PROPERTY(qreal activeOpacity READ activeOpacity WRITE setActiveOpacity NOTIFY activeOpacityChanged);
 	Q_PROPERTY(qreal inactiveOpacity READ inactiveOpacity WRITE setInactiveOpacity NOTIFY inactiveOpacityChanged);
 	Q_PROPERTY(bool workspaceBackAndForth READ workspaceBackAndForth WRITE setWorkspaceBackAndForth NOTIFY workspaceBackAndForthChanged);
@@ -114,6 +115,8 @@ public:
 	void setInactiveBorderColor(const QColor& color);
 	[[nodiscard]] QString corners() const;
 	void setCorners(const QString& corners);
+	[[nodiscard]] int cornerRadius() const;
+	void setCornerRadius(int radius);
 	[[nodiscard]] qreal activeOpacity() const;
 	void setActiveOpacity(qreal opacity);
 	[[nodiscard]] qreal inactiveOpacity() const;
@@ -136,6 +139,7 @@ signals:
 	void activeBorderColorChanged();
 	void inactiveBorderColorChanged();
 	void cornersChanged();
+	void cornerRadiusChanged();
 	void activeOpacityChanged();
 	void inactiveOpacityChanged();
 	void workspaceBackAndForthChanged();

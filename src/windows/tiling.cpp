@@ -2105,6 +2105,14 @@ void TilingManager::apply(Layout* layout) {
 
 	for (auto id: layout->tree->ids()) {
 		auto* window = this->windowOf(id);
+		if (window != nullptr && window == this->dragging) {
+			auto* hwnd = window->hwnd();
+			const auto raw = rawFor(hwnd, this->tileRect(layout, window));
+			SetPropW(hwnd, L"qs.gx", reinterpret_cast<HANDLE>(static_cast<INT_PTR>(raw.left())));  // NOLINT(performance-no-int-to-ptr)
+			SetPropW(hwnd, L"qs.gy", reinterpret_cast<HANDLE>(static_cast<INT_PTR>(raw.top())));   // NOLINT(performance-no-int-to-ptr)
+			SetPropW(hwnd, L"qs.gw", reinterpret_cast<HANDLE>(static_cast<INT_PTR>(raw.width()))); // NOLINT(performance-no-int-to-ptr)
+			SetPropW(hwnd, L"qs.gh", reinterpret_cast<HANDLE>(static_cast<INT_PTR>(raw.height()))); // NOLINT(performance-no-int-to-ptr)
+		}
 		if (window == nullptr || window == this->dragging) continue;
 
 		auto& m = this->managed.at(window);
@@ -2916,6 +2924,14 @@ void TilingManager::place(Managed& m, const QRect& tile) {
 }
 
 void TilingManager::send(Managed& m, const QRect& frame, bool refreshNativeFrame) {
+	if (this->dragging != nullptr && m.window != this->dragging) {
+		auto* hwnd = m.window->hwnd();
+		const auto raw = rawFor(hwnd, m.target);
+		SetPropW(hwnd, L"qs.gx", reinterpret_cast<HANDLE>(static_cast<INT_PTR>(raw.left())));  // NOLINT(performance-no-int-to-ptr)
+		SetPropW(hwnd, L"qs.gy", reinterpret_cast<HANDLE>(static_cast<INT_PTR>(raw.top())));   // NOLINT(performance-no-int-to-ptr)
+		SetPropW(hwnd, L"qs.gw", reinterpret_cast<HANDLE>(static_cast<INT_PTR>(raw.width()))); // NOLINT(performance-no-int-to-ptr)
+		SetPropW(hwnd, L"qs.gh", reinterpret_cast<HANDLE>(static_cast<INT_PTR>(raw.height()))); // NOLINT(performance-no-int-to-ptr)
+	}
 	m.before = frame;
 	m.verifying = true;
 	m.wasHung = false;
@@ -3715,7 +3731,11 @@ void TilingManager::hold(Managed& m, const QRect& tile) {
 }
 
 void TilingManager::onRectChanged(TrackedWindow* window) {
-	if (window == this->dragging || this->moving.contains(window)) return;
+	if (window == this->dragging) {
+		this->resizeLive(window);
+		return;
+	}
+	if (this->moving.contains(window)) return;
 
 	auto iter = this->managed.find(window);
 	if (iter == this->managed.end()) return;
@@ -3925,6 +3945,9 @@ void TilingManager::onMoveSizeStarted(TrackedWindow* window) {
 	this->clearMaximized(iter->second.layout, nullptr, true);
 	RemovePropW(window->hwnd(), L"qs.tw");
 	RemovePropW(window->hwnd(), L"qs.th");
+	for (const auto& [other, om]: this->managed) {
+		if (om.layout == iter->second.layout) SetPropW(other->hwnd(), L"qs.drag", reinterpret_cast<HANDLE>(1)); // NOLINT(performance-no-int-to-ptr)
+	}
 
 	this->dragging = window;
 	this->dragOrigin = this->managedFrame(iter->second);
@@ -3973,6 +3996,14 @@ void TilingManager::onMoveSizeEnded(TrackedWindow* window) {
 	                   << "tracked drag" << (this->dragging == window);
 	if (window != this->dragging) return;
 	this->dragging = nullptr;
+	for (const auto& [other, om]: this->managed) {
+		auto* hwnd = other->hwnd();
+		RemovePropW(hwnd, L"qs.drag");
+		RemovePropW(hwnd, L"qs.gx");
+		RemovePropW(hwnd, L"qs.gy");
+		RemovePropW(hwnd, L"qs.gw");
+		RemovePropW(hwnd, L"qs.gh");
+	}
 	const auto origin = std::exchange(this->dragOrigin, QRect());
 
 	auto iter = this->managed.find(window);
@@ -4025,6 +4056,34 @@ void TilingManager::onMoveSizeEnded(TrackedWindow* window) {
 	if (movedTop) layout->tree->moveEdge(id, Edge::Top, frame.top() - in);
 	if (movedBottom) layout->tree->moveEdge(id, Edge::Bottom, bottomOf(frame) + in);
 
+	this->markLayout(layout);
+}
+
+void TilingManager::resizeLive(TrackedWindow* window) {
+	auto iter = this->managed.find(window);
+	if (iter == this->managed.end()) return;
+	auto& m = iter->second;
+	auto* hwnd = window->hwnd();
+	if (m.layout == nullptr || m.target.isNull() || IsIconic(hwnd) || IsZoomed(hwnd)) return;
+
+	const auto frame = this->managedFrame(m);
+	const auto target = m.accepted.isNull() ? m.target : m.accepted;
+	const auto movedLeft = qAbs(frame.left() - target.left()) > EDGE_TOLERANCE;
+	const auto movedTop = qAbs(frame.top() - target.top()) > EDGE_TOLERANCE;
+	const auto movedRight = qAbs(rightOf(frame) - rightOf(target)) > EDGE_TOLERANCE;
+	const auto movedBottom = qAbs(bottomOf(frame) - bottomOf(target)) > EDGE_TOLERANCE;
+	const auto moved = int(movedLeft) + int(movedTop) + int(movedRight) + int(movedBottom);
+	const auto resized = qAbs(frame.width() - target.width()) > EDGE_TOLERANCE
+	                  || qAbs(frame.height() - target.height()) > EDGE_TOLERANCE;
+	if (moved == 0 || moved == 4 || !resized) return;
+
+	auto* layout = m.layout;
+	const auto in = toPhysical(this->mGapsIn, layout->screen->devicePixelRatio());
+	const auto id = idOf(window);
+	if (movedLeft) layout->tree->moveEdge(id, Edge::Left, frame.left() - in);
+	if (movedRight) layout->tree->moveEdge(id, Edge::Right, rightOf(frame) + in);
+	if (movedTop) layout->tree->moveEdge(id, Edge::Top, frame.top() - in);
+	if (movedBottom) layout->tree->moveEdge(id, Edge::Bottom, bottomOf(frame) + in);
 	this->markLayout(layout);
 }
 

@@ -401,6 +401,7 @@ private:
 	void giveUp(Managed& m, const QRect& frame);
 	void tuckUnderNeighbours(const Managed& m, const QRect& frame);
 	void tuckClippedTiles();
+	void resizeLive(TrackedWindow* window);
 	void markAll();
 
 	[[nodiscard]] Managed* tiledActive();

@@ -1111,6 +1111,7 @@ bool ScrollingLayout::insertDropped(Id id, const QPoint& point) {
 		auto at = this->find(it.key());
 		if (at.column == -1) continue;
 
+		const auto view = this->viewX(this->metrics());
 		if (point.x() <= box.left() + box.width() * EDGE) {
 			this->insertColumn(at.column, Window {.id = id, .weight = 1.0}, this->defaultWidth);
 		} else if (point.x() >= box.left() + box.width() * (1.0 - EDGE)) {
@@ -1122,6 +1123,8 @@ bool ScrollingLayout::insertDropped(Id id, const QPoint& point) {
 			column.focused = id;
 		}
 		this->activeId = id;
+		const auto m = this->metrics();
+		this->setViewX(m, ScrollingLayout::fitView(m, this->activeColumn(), view));
 		this->openedChild = 0;
 		this->openedParent = 0;
 		return true;

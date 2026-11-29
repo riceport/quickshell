@@ -88,6 +88,7 @@ private slots:
 	void closingANewWindowReturnsToItsOpener();
 	void movingAWindowSwapsOrExpels();
 	void movingIntoAColumnStacks();
+	void droppingIntoVisibleColumnKeepsTheView();
 	void promoteAndSwapColumns();
 	void widthPresetsCycle();
 	void customWidthPresets();
@@ -520,6 +521,24 @@ void TestTilingLayout::movingIntoAColumnStacks() {
 	QVERIFY(layout.moveInto(B, Edge::Right));
 	QCOMPARE(layout.columnCount(), 3);
 	QCOMPARE(layout.column(2), (QList<Id> {B}));
+}
+
+void TestTilingLayout::droppingIntoVisibleColumnKeepsTheView() {
+	ScrollingLayout layout;
+	setup(layout);
+	fill(layout, {A, B, C});
+	QCOMPARE(layout.active(), A);
+	QCOMPARE(layout.view(), 0);
+
+	layout.dropNextAt(QPoint(750, 600));
+	layout.insert(D, B, nullptr);
+	layout.compute(AREA);
+
+	QCOMPARE(layout.active(), D);
+	QCOMPARE(layout.view(), 0);
+	QCOMPARE(layout.visibleBox(A), QRect(0, 0, 500, 800));
+	QCOMPARE(layout.visibleBox(B), QRect(500, 0, 500, 400));
+	QCOMPARE(layout.visibleBox(D), QRect(500, 400, 500, 400));
 }
 
 void TestTilingLayout::promoteAndSwapColumns() {

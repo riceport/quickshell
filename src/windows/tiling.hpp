@@ -320,7 +320,6 @@ private:
 	void markCovering();
 	void sendFloat(Managed& m);
 	bool openFloat(Managed& m);
-	void floatTo(Managed& m, const QRect& raw);
 	void prepareFloatClose(Managed& m);
 	bool closeFloat(Managed& m);
 	[[nodiscard]] std::optional<QRect> floatBase(TrackedWindow* window) const;
@@ -364,7 +363,6 @@ private:
 	void send(Managed& m, const QRect& frame, bool refreshNativeFrame = false);
 	void armDeadline();
 	void restoreFloating(Managed& m, bool besideTile = false);
-	[[nodiscard]] static QRect floatingRect(const QRect& tile, QSize size, const QRect& work);
 	void restack();
 	void syncFloatTopmost();
 	void collectLayers(QSet<HWND>& blocking, QSet<HWND>& tiled, QSet<HWND>& skipped) const;

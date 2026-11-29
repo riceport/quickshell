@@ -1737,8 +1737,12 @@ void TilingManager::syncWindow(TrackedWindow* window) {
 		auto floated = !window->minimized() && window->desktop() >= 0 && !m.stuck()
 		            && (!Scratchpad::holds(window) || Scratchpad::instance()->shown());
 		this->takeOut(m);
-		if (floated) this->restoreFloating(m, true);
-		else this->unpark(m);
+		if (floated) {
+			m.floated = this->floats(m);
+			this->restoreFloating(m, true);
+		} else {
+			this->unpark(m);
+		}
 		return;
 	}
 
@@ -1752,7 +1756,8 @@ void TilingManager::syncWindow(TrackedWindow* window) {
 	const auto floatFrame = fromFloat ? this->managedFrame(m) : QRect();
 	if (fromFloat && m.layout == nullptr && !m.fullscreen()) {
 		const auto restored = m.focusMaximized() && !m.fullscreenRestore.isNull();
-		rememberFloatSize(window->hwnd(), (restored ? m.fullscreenRestore : rawFor(window->hwnd(), floatFrame)).size());
+		const auto goal = m.floatMoving && !m.floatFrame.isEmpty() ? m.floatFrame : floatFrame;
+		rememberFloatSize(window->hwnd(), (restored ? m.fullscreenRestore : rawFor(window->hwnd(), goal)).size());
 	}
 	Layout* want = nullptr;
 	POINT pointer {};
@@ -2275,18 +2280,6 @@ bool TilingManager::canPin(TrackedWindow* window) const {
 	return found != this->managed.end() && found->second.mode == TileMode::Normal && this->floats(found->second);
 }
 
-void TilingManager::floatTo(Managed& m, const QRect& raw) {
-	auto* hwnd = m.window->hwnd();
-	auto* home = this->floats(m) ? this->floatHome(m, true) : nullptr;
-	if (!this->mAnimateMoves || !DwindleScene::enabled() || home == nullptr
-	    || !this->sceneShows(home, this->desktops->currentIndex()))
-	{
-		setRawRect(hwnd, raw);
-		return;
-	}
-	m.floatFrame = frameFor(hwnd, raw);
-	this->sendFloat(m);
-}
 
 bool TilingManager::openFloat(Managed& m) {
 	auto* hwnd = m.window->hwnd();
@@ -3042,16 +3035,6 @@ bool looseFloating(HWND hwnd) {
 
 }
 
-QRect TilingManager::floatingRect(const QRect& tile, QSize size, const QRect& work) {
-	if (size.isEmpty())
-		size = QSize(qRound(work.width() * FLOATING_WIDTH), qRound(work.height() * FLOATING_HEIGHT));
-	if (std::abs(size.width() - tile.width()) < FLOATING_TOLERANCE
-	    && std::abs(size.height() - tile.height()) < FLOATING_TOLERANCE)
-		size += QSize(10, 10);
-	auto rect = QRect(QPoint(), size);
-	rect.moveCenter(tile.center());
-	return rect;
-}
 
 void TilingManager::collectLayers(
     QSet<HWND>& blocking,
@@ -3196,9 +3179,16 @@ void TilingManager::restoreFloating(Managed& m, bool besideTile) {
 	if (!parkedAt.isNull()) raw = parkedAt;
 
 	if (besideTile) {
-		const auto area = this->floatArea(m.window, raw);
-		const auto frame = frameFor(hwnd, floatingRect(m.autoFloat ? area : raw, floatSizeOf(hwnd), area));
-		this->floatTo(m, rawFor(hwnd, clampInto(frame, area)));
+		if (!parkedAt.isNull()) frame = frameFor(hwnd, raw);
+		const auto area = this->floatArea(m.window, frame);
+		const auto dpr = m.window->screen() != nullptr ? m.window->screen()->devicePixelRatio() : 1.0;
+		const auto fallback = m.autoFloat
+		    ? QSize(qRound(area.width() * FLOATING_WIDTH), qRound(area.height() * FLOATING_HEIGHT))
+		    : QSize(toPhysical(640, dpr), toPhysical(400, dpr));
+		const auto remembered = floatSizeOf(hwnd);
+		const auto size = remembered.isEmpty() ? fallback : frameFor(hwnd, QRect(raw.topLeft(), remembered)).size();
+		const auto goal = tiling::floatingToggleFrame(m.autoFloat ? area : frame, size, area, dpr);
+		this->placeFloat(m.window, goal);
 		return;
 	}
 
@@ -3213,7 +3203,7 @@ void TilingManager::restoreFloating(Managed& m, bool besideTile) {
 		rect = clampInto(rect, monitorRects(now).work);
 	}
 
-	this->floatTo(m, onScreen(rect));
+	this->placeFloat(m.window, frameFor(hwnd, onScreen(rect)));
 }
 
 tiling::ScrollingLayout* TilingManager::scrollingOf(const Layout* layout) {

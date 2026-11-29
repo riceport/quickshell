@@ -18,6 +18,7 @@ using qs::windows::tiling::cursorInsertionTarget;
 using qs::windows::tiling::DwindleLayout;
 using qs::windows::tiling::Edge;
 using qs::windows::tiling::FitMode;
+using qs::windows::tiling::floatingToggleFrame;
 using qs::windows::tiling::LayoutEngine;
 using qs::windows::tiling::Options;
 using qs::windows::tiling::ScrollingLayout;
@@ -89,6 +90,7 @@ private slots:
 	void movingAWindowSwapsOrExpels();
 	void movingIntoAColumnStacks();
 	void droppingIntoVisibleColumnKeepsTheView();
+	void floatToggleKeepsTheTileCenterAndFitsTheWorkArea();
 	void promoteAndSwapColumns();
 	void widthPresetsCycle();
 	void customWidthPresets();
@@ -539,6 +541,16 @@ void TestTilingLayout::droppingIntoVisibleColumnKeepsTheView() {
 	QCOMPARE(layout.visibleBox(A), QRect(0, 0, 500, 800));
 	QCOMPARE(layout.visibleBox(B), QRect(500, 0, 500, 400));
 	QCOMPARE(layout.visibleBox(D), QRect(500, 400, 500, 400));
+}
+
+void TestTilingLayout::floatToggleKeepsTheTileCenterAndFitsTheWorkArea() {
+	QCOMPARE(floatingToggleFrame(QRect(500, 0, 500, 800), QSize(360, 400), AREA, 1),
+	         QRect(570, 200, 360, 400));
+	QCOMPARE(floatingToggleFrame(QRect(500, 0, 500, 800), QSize(500, 400), AREA, 1),
+	         QRect(500, 200, 500, 400));
+	QCOMPARE(floatingToggleFrame(QRect(500, 200, 500, 400), QSize(500, 400), AREA, 1),
+	         QRect(490, 195, 510, 410));
+	QCOMPARE(floatingToggleFrame(AREA, QSize(1200, 900), AREA, 1), QRect(5, 5, 990, 790));
 }
 
 void TestTilingLayout::promoteAndSwapColumns() {

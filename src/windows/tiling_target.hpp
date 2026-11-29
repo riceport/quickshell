@@ -2,6 +2,7 @@
 
 #include <limits>
 
+#include <qnumeric.h>
 #include <qpoint.h>
 #include <qrect.h>
 #include <qtypes.h>
@@ -9,6 +10,32 @@
 #include "tiling_layout.hpp"
 
 namespace qs::windows::tiling {
+
+[[nodiscard]] inline QRect
+floatingToggleFrame(const QRect& tile, QSize size, const QRect& work, qreal dpr) {
+	if (work.isValid()) size = size.boundedTo(work.size());
+
+	const auto tolerance = qMax(1, qRound(5 * dpr));
+	if (qAbs(size.width() - tile.width()) < tolerance && qAbs(size.height() - tile.height()) < tolerance) {
+		const auto step = qMax(1, qRound(10 * dpr));
+		const auto adjusted = [step](int length, int limit) {
+			return length + step <= limit ? length + step : qMax(1, length - step);
+		};
+		if (work.isValid()) {
+			size = QSize(adjusted(size.width(), work.width()), adjusted(size.height(), work.height()));
+		} else {
+			size += QSize(step, step);
+		}
+	}
+
+	auto frame = QRect(QPoint(), size.expandedTo(QSize(1, 1)));
+	frame.moveCenter(tile.center());
+	if (work.isValid()) {
+		frame.moveLeft(qBound(work.left(), frame.left(), work.right() + 1 - frame.width()));
+		frame.moveTop(qBound(work.top(), frame.top(), work.bottom() + 1 - frame.height()));
+	}
+	return frame;
+}
 
 [[nodiscard]] inline LayoutEngine::Id
 cursorInsertionTarget(const LayoutEngine& layout, const QPoint& cursor) {

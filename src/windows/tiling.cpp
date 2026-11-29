@@ -528,16 +528,16 @@ tiling::CenterMode centerModeOf(const QString& value) {
 bool floatsAboveTiles(HWND hwnd) { return GetPropW(hwnd, FLOAT_TOPMOST_PROP) != nullptr; }
 
 static void markNoMinimum(HWND hwnd, const QRect& raw) {
-	SetPropW(hwnd, NO_MINIMUM_PROP, reinterpret_cast<HANDLE>(1)); // NOLINT(performance-no-int-to-ptr)
-	SetPropW(hwnd, L"qs.tw", reinterpret_cast<HANDLE>(static_cast<INT_PTR>(std::max(1, raw.width()))));  // NOLINT(performance-no-int-to-ptr)
-	SetPropW(hwnd, L"qs.th", reinterpret_cast<HANDLE>(static_cast<INT_PTR>(std::max(1, raw.height())))); // NOLINT(performance-no-int-to-ptr)
+	elevated::setProp(hwnd, NO_MINIMUM_PROP, reinterpret_cast<HANDLE>(1)); // NOLINT(performance-no-int-to-ptr)
+	elevated::setProp(hwnd, L"qs.tw", reinterpret_cast<HANDLE>(static_cast<INT_PTR>(std::max(1, raw.width()))));  // NOLINT(performance-no-int-to-ptr)
+	elevated::setProp(hwnd, L"qs.th", reinterpret_cast<HANDLE>(static_cast<INT_PTR>(std::max(1, raw.height())))); // NOLINT(performance-no-int-to-ptr)
 }
 
 static void clearNoMinimum(HWND hwnd) {
-	RemovePropW(hwnd, NO_MINIMUM_PROP);
-	RemovePropW(hwnd, L"qs.tw");
-	RemovePropW(hwnd, L"qs.th");
-	if (RemovePropW(hwnd, CLIPPED_PROP) != nullptr) refreshDwmClip(hwnd);
+	elevated::removeProp(hwnd, NO_MINIMUM_PROP);
+	elevated::removeProp(hwnd, L"qs.tw");
+	elevated::removeProp(hwnd, L"qs.th");
+	if (elevated::removeProp(hwnd, CLIPPED_PROP) != nullptr) refreshDwmClip(hwnd);
 }
 
 TilingManager* TilingManager::instance() {
@@ -2108,10 +2108,10 @@ void TilingManager::apply(Layout* layout) {
 		if (window != nullptr && window == this->dragging && this->liveResizing) {
 			auto* hwnd = window->hwnd();
 			const auto raw = rawFor(hwnd, this->tileRect(layout, window));
-			SetPropW(hwnd, L"qs.gx", reinterpret_cast<HANDLE>(static_cast<INT_PTR>(raw.left())));  // NOLINT(performance-no-int-to-ptr)
-			SetPropW(hwnd, L"qs.gy", reinterpret_cast<HANDLE>(static_cast<INT_PTR>(raw.top())));   // NOLINT(performance-no-int-to-ptr)
-			SetPropW(hwnd, L"qs.gw", reinterpret_cast<HANDLE>(static_cast<INT_PTR>(raw.width()))); // NOLINT(performance-no-int-to-ptr)
-			SetPropW(hwnd, L"qs.gh", reinterpret_cast<HANDLE>(static_cast<INT_PTR>(raw.height()))); // NOLINT(performance-no-int-to-ptr)
+			elevated::setProp(hwnd, L"qs.gx", reinterpret_cast<HANDLE>(static_cast<INT_PTR>(raw.left())));  // NOLINT(performance-no-int-to-ptr)
+			elevated::setProp(hwnd, L"qs.gy", reinterpret_cast<HANDLE>(static_cast<INT_PTR>(raw.top())));   // NOLINT(performance-no-int-to-ptr)
+			elevated::setProp(hwnd, L"qs.gw", reinterpret_cast<HANDLE>(static_cast<INT_PTR>(raw.width()))); // NOLINT(performance-no-int-to-ptr)
+			elevated::setProp(hwnd, L"qs.gh", reinterpret_cast<HANDLE>(static_cast<INT_PTR>(raw.height()))); // NOLINT(performance-no-int-to-ptr)
 		}
 		if (window == nullptr || window == this->dragging) continue;
 
@@ -2927,10 +2927,10 @@ void TilingManager::send(Managed& m, const QRect& frame, bool refreshNativeFrame
 	if (this->dragging != nullptr && this->liveResizing && m.window != this->dragging) {
 		auto* hwnd = m.window->hwnd();
 		const auto raw = rawFor(hwnd, m.target);
-		SetPropW(hwnd, L"qs.gx", reinterpret_cast<HANDLE>(static_cast<INT_PTR>(raw.left())));  // NOLINT(performance-no-int-to-ptr)
-		SetPropW(hwnd, L"qs.gy", reinterpret_cast<HANDLE>(static_cast<INT_PTR>(raw.top())));   // NOLINT(performance-no-int-to-ptr)
-		SetPropW(hwnd, L"qs.gw", reinterpret_cast<HANDLE>(static_cast<INT_PTR>(raw.width()))); // NOLINT(performance-no-int-to-ptr)
-		SetPropW(hwnd, L"qs.gh", reinterpret_cast<HANDLE>(static_cast<INT_PTR>(raw.height()))); // NOLINT(performance-no-int-to-ptr)
+		elevated::setProp(hwnd, L"qs.gx", reinterpret_cast<HANDLE>(static_cast<INT_PTR>(raw.left())));  // NOLINT(performance-no-int-to-ptr)
+		elevated::setProp(hwnd, L"qs.gy", reinterpret_cast<HANDLE>(static_cast<INT_PTR>(raw.top())));   // NOLINT(performance-no-int-to-ptr)
+		elevated::setProp(hwnd, L"qs.gw", reinterpret_cast<HANDLE>(static_cast<INT_PTR>(raw.width()))); // NOLINT(performance-no-int-to-ptr)
+		elevated::setProp(hwnd, L"qs.gh", reinterpret_cast<HANDLE>(static_cast<INT_PTR>(raw.height()))); // NOLINT(performance-no-int-to-ptr)
 	}
 	m.before = frame;
 	m.verifying = true;
@@ -3782,7 +3782,7 @@ bool TilingManager::acceptClippedTile(Managed& m, const QRect& frame, bool allow
 	                  << m.target << "(is" << frame << "); DWM clips it and it stays tiled.";
 	m.accepted = frame;
 	m.verifying = false;
-	SetPropW(m.window->hwnd(), CLIPPED_PROP, reinterpret_cast<HANDLE>(1)); // NOLINT(performance-no-int-to-ptr)
+	elevated::setProp(m.window->hwnd(), CLIPPED_PROP, reinterpret_cast<HANDLE>(1)); // NOLINT(performance-no-int-to-ptr)
 	this->tuckUnderNeighbours(m, frame);
 	return true;
 }
@@ -3943,10 +3943,10 @@ void TilingManager::onMoveSizeStarted(TrackedWindow* window) {
 	qCDebug(logTiling) << "Native move/size started on" << window->addressHex() << "state" << static_cast<int>(state);
 	if (state != State::Tiled && !(state == State::Suspended && window->maximized())) return;
 	this->clearMaximized(iter->second.layout, nullptr, true);
-	RemovePropW(window->hwnd(), L"qs.tw");
-	RemovePropW(window->hwnd(), L"qs.th");
+	elevated::removeProp(window->hwnd(), L"qs.tw");
+	elevated::removeProp(window->hwnd(), L"qs.th");
 	for (const auto& [other, om]: this->managed) {
-		if (om.layout == iter->second.layout) SetPropW(other->hwnd(), L"qs.drag", reinterpret_cast<HANDLE>(1)); // NOLINT(performance-no-int-to-ptr)
+		if (om.layout == iter->second.layout) elevated::setProp(other->hwnd(), L"qs.drag", reinterpret_cast<HANDLE>(1)); // NOLINT(performance-no-int-to-ptr)
 	}
 
 	this->dragging = window;
@@ -3999,11 +3999,11 @@ void TilingManager::onMoveSizeEnded(TrackedWindow* window) {
 	this->liveResizing = false;
 	for (const auto& [other, om]: this->managed) {
 		auto* hwnd = other->hwnd();
-		RemovePropW(hwnd, L"qs.drag");
-		RemovePropW(hwnd, L"qs.gx");
-		RemovePropW(hwnd, L"qs.gy");
-		RemovePropW(hwnd, L"qs.gw");
-		RemovePropW(hwnd, L"qs.gh");
+		elevated::removeProp(hwnd, L"qs.drag");
+		elevated::removeProp(hwnd, L"qs.gx");
+		elevated::removeProp(hwnd, L"qs.gy");
+		elevated::removeProp(hwnd, L"qs.gw");
+		elevated::removeProp(hwnd, L"qs.gh");
 	}
 	const auto origin = std::exchange(this->dragOrigin, QRect());
 

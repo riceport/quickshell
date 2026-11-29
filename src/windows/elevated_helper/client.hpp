@@ -18,6 +18,8 @@ BOOL showWindowAsync(HWND hwnd, int command);
 BOOL setWindowPlacement(HWND hwnd, const WINDOWPLACEMENT* placement);
 bool pinWindow(HWND hwnd, bool pinned);
 bool moveToDesktop(HWND hwnd, int index);
+BOOL setProp(HWND hwnd, const wchar_t* name, HANDLE value);
+HANDLE removeProp(HWND hwnd, const wchar_t* name);
 
 using KeyHandler = bool (*)(const KeyEvent& event, std::uint32_t& actions);
 void startKeyForwarding(KeyHandler handler, ULONG_PTR marker, std::uint8_t maskKey);

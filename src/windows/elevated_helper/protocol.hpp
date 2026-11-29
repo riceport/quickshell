@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cstdint>
+#include <cwchar>
+#include <iterator>
 #include <string>
 
 #include <windows.h>
@@ -18,7 +20,19 @@ enum class Op : std::uint32_t {
 	PinWindow = 4,
 	MoveToDesktop = 5,
 	KeyListen = 6,
+	SetProp = 7,
 };
+
+inline constexpr const wchar_t* PROP_NAMES[] = {
+    L"qs.nomin", L"qs.tw", L"qs.th", L"qs.clipped", L"qs.drag", L"qs.gx", L"qs.gy", L"qs.gw", L"qs.gh",
+};
+
+inline int propIndex(const wchar_t* name) {
+	for (int i = 0; i < static_cast<int>(std::size(PROP_NAMES)); i++) {
+		if (std::wcscmp(PROP_NAMES[i], name) == 0) return i;
+	}
+	return -1;
+}
 
 struct Request {
 	std::uint32_t magic = MAGIC;

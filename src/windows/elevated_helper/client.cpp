@@ -276,6 +276,29 @@ bool moveToDesktop(HWND hwnd, int index) {
 	return send(hwnd, request) != FALSE;
 }
 
+BOOL setProp(HWND hwnd, const wchar_t* name, HANDLE value) {
+	if (!needsHelper(hwnd)) return SetPropW(hwnd, name, value);
+	const auto index = propIndex(name);
+	if (index < 0) return SetPropW(hwnd, name, value);
+	Request request;
+	request.op = Op::SetProp;
+	request.command = index;
+	request.flags = 1;
+	request.x = static_cast<std::int32_t>(reinterpret_cast<INT_PTR>(value)); // NOLINT
+	return send(hwnd, request);
+}
+
+HANDLE removeProp(HWND hwnd, const wchar_t* name) {
+	if (!needsHelper(hwnd)) return RemovePropW(hwnd, name);
+	const auto index = propIndex(name);
+	if (index < 0) return RemovePropW(hwnd, name);
+	Request request;
+	request.op = Op::SetProp;
+	request.command = index;
+	request.flags = 0;
+	return send(hwnd, request) != FALSE ? reinterpret_cast<HANDLE>(1) : nullptr; // NOLINT
+}
+
 namespace {
 
 std::atomic<bool> gForwarding = false; // NOLINT

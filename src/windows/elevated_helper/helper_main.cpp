@@ -185,6 +185,24 @@ Reply handle(const Request& request) {
 		if (reply.ok == 0) reply.error = ERROR_GEN_FAILURE;
 		return reply;
 	}
+	case Op::SetProp: {
+		const auto index = request.command;
+		if (!validTarget(hwnd) || index < 0
+		    || index >= static_cast<int>(std::size(qs::windows::elevated::PROP_NAMES)))
+		{
+			reply.error = ERROR_ACCESS_DENIED;
+			return reply;
+		}
+		const auto* name = qs::windows::elevated::PROP_NAMES[index];
+		if (request.flags != 0) {
+			reply.ok = SetPropW(hwnd, name, reinterpret_cast<HANDLE>(static_cast<INT_PTR>(request.x))) ? 1 : 0; // NOLINT
+		} else {
+			reply.ok = RemovePropW(hwnd, name) != nullptr ? 1 : 0;
+			if (reply.ok == 0) reply.error = ERROR_NOT_FOUND;
+			return reply;
+		}
+		break;
+	}
 	default: reply.error = ERROR_NOT_SUPPORTED; return reply;
 	}
 

@@ -2885,6 +2885,7 @@ void TilingManager::place(Managed& m, const QRect& tile) {
 		m.target = tile;
 		m.accepted = QRect();
 		m.corrections = 0;
+		m.triedPositionOnly = false;
 	}
 
 	const auto now = QDateTime::currentMSecsSinceEpoch();
@@ -2899,7 +2900,10 @@ void TilingManager::place(Managed& m, const QRect& tile) {
 	    .exhausted = m.corrections >= MAX_CORRECTIONS,
 	}))
 	{
-	case TileStep::Settled: m.verifying = false; break;
+	case TileStep::Settled:
+		m.verifying = false;
+		m.triedPositionOnly = false;
+		break;
 	case TileStep::Leave: break;
 	case TileStep::Send: this->send(m, frame, refreshNativeFrame); break;
 	case TileStep::Correct:
@@ -3743,6 +3747,42 @@ void TilingManager::verify() {
 	}
 }
 
+static bool exceedsTile(const QRect& frame, const QRect& tile) {
+	return frame.isValid() && (frame.width() > tile.width() + EDGE_TOLERANCE
+	                        || frame.height() > tile.height() + EDGE_TOLERANCE);
+}
+
+bool TilingManager::acceptClippedTile(Managed& m, const QRect& frame, bool allowCentered) {
+	if (!dwmClipsOversizedTiles() || !exceedsTile(frame, m.target)) return false;
+	const auto anchored = qAbs(frame.left() - m.target.left()) <= EDGE_TOLERANCE
+	                   && qAbs(frame.top() - m.target.top()) <= EDGE_TOLERANCE;
+	if (!anchored && !(allowCentered && m.target.contains(frame.center()))) return false;
+
+	qCInfo(logTiling) << "Window" << m.window->addressHex() << m.window->appId() << "is bigger than its tile"
+	                  << m.target << "(is" << frame << "); DWM clips it and it stays tiled.";
+	m.accepted = frame;
+	m.verifying = false;
+	SetPropW(m.window->hwnd(), CLIPPED_PROP, reinterpret_cast<HANDLE>(1)); // NOLINT(performance-no-int-to-ptr)
+	this->tuckUnderNeighbours(m, frame);
+	return true;
+}
+
+bool TilingManager::placeOversizedTileWithoutResizing(Managed& m, const QRect& frame) {
+	if (!dwmClipsOversizedTiles() || !exceedsTile(frame, m.target) || m.triedPositionOnly) return false;
+	const auto hwnd = m.window->hwnd();
+	const auto raw = rawFor(hwnd, m.target);
+	m.triedPositionOnly = true;
+	m.before = frame;
+	m.deadline = QDateTime::currentMSecsSinceEpoch() + DEADLINE_MS;
+	qCDebug(logTiling) << "Moving oversized window" << m.window->addressHex()
+	                   << "without resizing, from" << frame << "to tile" << m.target;
+	return elevated::setWindowPos(
+	    hwnd, nullptr, raw.left(), raw.top(), 0, 0,
+	    SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE |
+	        SWP_NOSENDCHANGING | SWP_ASYNCWINDOWPOS
+	);
+}
+
 void TilingManager::giveUp(Managed& m, const QRect& frame) {
 	m.verifying = false;
 
@@ -3751,19 +3791,9 @@ void TilingManager::giveUp(Managed& m, const QRect& frame) {
 		return;
 	}
 
-	auto bigger = frame.width() > m.target.width() + EDGE_TOLERANCE
-	           || frame.height() > m.target.height() + EDGE_TOLERANCE;
-	auto away = !m.target.contains(frame.center());
-	if (bigger && !away && dwmClipsOversizedTiles()) {
-		qCInfo(logTiling) << "Window" << m.window->addressHex() << m.window->appId() << "is bigger than its tile"
-		                  << m.target << "(is" << frame << "); DWM clips it and it stays tiled.";
-		m.accepted = frame;
-		SetPropW(m.window->hwnd(), CLIPPED_PROP, reinterpret_cast<HANDLE>(1)); // NOLINT(performance-no-int-to-ptr)
-		this->tuckUnderNeighbours(m, frame);
-		return;
-	}
+	if (this->acceptClippedTile(m, frame, true)) return;
 
-	if (bigger || away) {
+	if (exceedsTile(frame, m.target) || !m.target.contains(frame.center())) {
 		qCInfo(logTiling) << "Window" << m.window->addressHex() << m.window->appId()
 		                  << "doesn't take its tile" << m.target << "(is" << frame << "); it floats.";
 		m.autoFloat = true;
@@ -3819,6 +3849,7 @@ void TilingManager::onDeadline() {
 
 		if (frame == m.target) {
 			m.verifying = false;
+			m.triedPositionOnly = false;
 			this->updateTinyCorners(m, frame);
 			continue;
 		}
@@ -3828,6 +3859,10 @@ void TilingManager::onDeadline() {
 			m.deadline = now + HUNG_RETRY_MS;
 			continue;
 		}
+
+		if (m.triedPositionOnly && !m.offscreen && !Scratchpad::holds(window) &&
+		    this->acceptClippedTile(m, frame))
+			continue;
 
 		if (frame != m.before || m.wasHung) {
 			m.verifying = false;
@@ -3843,8 +3878,11 @@ void TilingManager::onDeadline() {
 			continue;
 		}
 
+		if (this->acceptClippedTile(m, frame) || this->placeOversizedTileWithoutResizing(m, frame))
+			continue;
+
 		qCInfo(logTiling) << "Window" << window->addressHex() << window->appId()
-		                  << "ignores being moved; it floats.";
+		                  << "ignores being moved to" << m.target << "(is" << frame << "); it floats.";
 		m.verifying = false;
 		m.autoFloat = true;
 		m.override = Override::None;

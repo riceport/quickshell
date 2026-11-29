@@ -231,6 +231,7 @@ private:
 		qint64 lastCorrection = 0;
 		bool verifying = false;
 		bool wasHung = false;
+		bool triedPositionOnly = false;
 		qint64 deadline = 0;
 		bool parked = false;
 		QRect preTiling;
@@ -395,6 +396,8 @@ private:
 	void onDeadline();
 	void drop(Managed& m, const QPoint& cursor);
 	bool insertAtCursor(Managed& m, const GUID& desktop, const QPoint& cursor);
+	bool acceptClippedTile(Managed& m, const QRect& frame, bool allowCentered = false);
+	bool placeOversizedTileWithoutResizing(Managed& m, const QRect& frame);
 	void giveUp(Managed& m, const QRect& frame);
 	void tuckUnderNeighbours(const Managed& m, const QRect& frame);
 	void tuckClippedTiles();

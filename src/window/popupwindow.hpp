@@ -72,6 +72,7 @@ class ProxyPopupWindow: public ProxyWindowBase {
 	/// }
 	/// ```
 	Q_PROPERTY(PopupAnchor* anchor READ anchor CONSTANT);
+	Q_PROPERTY(bool inputOnlyMask READ inputOnlyMask WRITE setInputOnlyMask NOTIFY inputOnlyMaskChanged);
 	/// If the window is shown or hidden. Defaults to false.
 	///
 	/// The popup will not be shown until @@anchor is valid, regardless of this property.
@@ -94,6 +95,12 @@ class ProxyPopupWindow: public ProxyWindowBase {
 
 public:
 	explicit ProxyPopupWindow(QObject* parent = nullptr);
+
+	using InputMaskHandler = void (*)(QWindow*, const QRegion*);
+	static void setInputMaskHandler(InputMaskHandler handler);
+
+	[[nodiscard]] bool inputOnlyMask() const;
+	void setInputOnlyMask(bool enabled);
 
 	void completeWindow() override;
 	void postCompleteWindow() override;
@@ -121,6 +128,10 @@ signals:
 	void relativeXChanged();
 	void relativeYChanged();
 	void grabFocusChanged();
+	void inputOnlyMaskChanged();
+
+protected:
+	void applyInputMask(const QRegion& region, bool hasMask) override;
 
 private slots:
 	void onParentWindowChanged();
@@ -134,6 +145,7 @@ private:
 
 	PopupAnchor mAnchor {this};
 	bool pendingReposition = false;
+	bool mInputOnlyMask = false;
 
 	Q_OBJECT_BINDABLE_PROPERTY(ProxyPopupWindow, bool, bWantsVisible);
 

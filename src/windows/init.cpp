@@ -19,9 +19,11 @@
 
 #include "../core/logcat.hpp"
 #include "../core/plugin.hpp"
+#include "../window/popupwindow.hpp"
 #include "animation_timing.hpp"
 #include "appbar.hpp"
 #include "desktopentry_backend.hpp"
+#include "input_mask.hpp"
 #include "panel_window.hpp"
 #include "util.hpp"
 
@@ -180,6 +182,14 @@ class WindowsPlugin: public QsEnginePlugin {
 		qCDebug(logStartup) << "Loaded bundled fonts in" << timer.restart() << "ms";
 		addBundledIconPath();
 		qs::windows::WindowsDesktopEntryBackend::install();
+		ProxyPopupWindow::setInputMaskHandler([](QWindow* window, const QRegion* region) {
+			auto* tracker = qs::windows::InputMaskTracker::instance();
+			if (region != nullptr) {
+				tracker->setMask(window, *region);
+			} else {
+				tracker->remove(window);
+			}
+		});
 		QCoreApplication::instance()->installEventFilter(new FirstFrameCloak());
 		qCDebug(logStartup) << "Installed the desktop entry backend in" << timer.restart() << "ms";
 	}

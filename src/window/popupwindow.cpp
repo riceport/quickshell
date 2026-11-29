@@ -3,6 +3,7 @@
 #include <qnamespace.h>
 #include <qobject.h>
 #include <qqmlinfo.h>
+#include <qregion.h>
 #include <qtmetamacros.h>
 #include <qtypes.h>
 #include <qwindow.h>
@@ -10,6 +11,10 @@
 #include "../core/popupanchor.hpp"
 #include "../core/qmlscreen.hpp"
 #include "windowinterface.hpp"
+
+namespace {
+ProxyPopupWindow::InputMaskHandler inputMaskHandler = nullptr;
+}
 
 ProxyPopupWindow::ProxyPopupWindow(QObject* parent): ProxyWindowBase(parent) {
 	this->mVisible = false;
@@ -145,6 +150,33 @@ void ProxyPopupWindow::onPolished() {
 			PopupPositioner::instance()->reposition(&this->mAnchor, this->window);
 		}
 	}
+}
+
+void ProxyPopupWindow::setInputMaskHandler(InputMaskHandler handler) { inputMaskHandler = handler; }
+
+bool ProxyPopupWindow::inputOnlyMask() const { return this->mInputOnlyMask; }
+
+void ProxyPopupWindow::setInputOnlyMask(bool enabled) {
+	if (this->mInputOnlyMask == enabled) return;
+	this->mInputOnlyMask = enabled;
+	this->pendingPolish.inputMask = true;
+	this->schedulePolish();
+	emit this->inputOnlyMaskChanged();
+}
+
+void ProxyPopupWindow::applyInputMask(const QRegion& region, bool hasMask) {
+	if (inputMaskHandler != nullptr) {
+		if (this->mInputOnlyMask && hasMask) {
+			this->window->setFlag(Qt::WindowTransparentForInput, false);
+			this->window->setMask({});
+			inputMaskHandler(this->window, &region);
+			return;
+		}
+
+		inputMaskHandler(this->window, nullptr);
+	}
+
+	this->ProxyWindowBase::applyInputMask(region, hasMask);
 }
 
 bool ProxyPopupWindow::deleteOnInvisible() const { return true; }

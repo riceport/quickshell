@@ -186,6 +186,10 @@ void DecorationManager::setCornerRadius(int radius) {
 	emit this->cornerRadiusChanged();
 }
 
+int DecorationManager::cornerRadiusOverride() const {
+	return this->mCorners == QStringLiteral("windows") ? 0 : this->mCornerRadius;
+}
+
 void DecorationManager::publishCornerRadius() {
 	static LONG* view = nullptr;
 	if (view == nullptr) {
@@ -203,8 +207,7 @@ void DecorationManager::publishCornerRadius() {
 		view = static_cast<LONG*>(MapViewOfFile(mapping, FILE_MAP_WRITE, 0, 0, 2 * sizeof(LONG)));
 		if (view == nullptr) return;
 	}
-	const auto radius = this->mCorners == QStringLiteral("windows") ? 0 : this->mCornerRadius;
-	InterlockedExchange(view, radius);
+	InterlockedExchange(view, this->cornerRadiusOverride());
 	InterlockedExchange(view + 1, this->borderMode() == BorderMode::None ? 1 : 0);
 }
 

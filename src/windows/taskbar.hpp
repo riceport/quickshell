@@ -52,6 +52,7 @@ private:
 	void enable();
 	void disable(bool restoreAutoHide);
 	void refreshMode();
+	void restoreLegacyAutoHide();
 	void releaseStaleAutoHide();
 	void acquireSnapBar();
 	void findBars();

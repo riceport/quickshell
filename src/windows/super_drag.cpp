@@ -291,19 +291,18 @@ void prepareSnap(Drag& drag) {
 }
 
 RECT snapped(const Drag& drag, const RECT& target) {
-	MONITORINFO info {};
-	info.cbSize = sizeof(info);
-	if (!GetMonitorInfoW(MonitorFromRect(&target, MONITOR_DEFAULTTONEAREST), &info)) return target;
+	auto rects = monitorRects(MonitorFromRect(&target, MONITOR_DEFAULTTONEAREST));
+	if (!rects.valid) return target;
 
 	auto dpi = GetDpiForWindow(drag.hwnd);
 	auto area = SnapArea {
 	    .windows = drag.snapWindows,
-	    .work = asQRect(info.rcWork),
+	    .work = rects.work,
 	    .reserved = QMargins(
-	        info.rcWork.left - info.rcMonitor.left,
-	        info.rcWork.top - info.rcMonitor.top,
-	        info.rcMonitor.right - info.rcWork.right,
-	        info.rcMonitor.bottom - info.rcWork.bottom
+	        rects.work.left() - rects.monitor.left(),
+	        rects.work.top() - rects.monitor.top(),
+	        rects.monitor.right() - rects.work.right(),
+	        rects.monitor.bottom() - rects.work.bottom()
 	    ),
 	    .scale = dpi == 0 ? 1 : static_cast<double>(dpi) / USER_DEFAULT_SCREEN_DPI,
 	    .gapsIn = gSnapGapsIn.load(),
@@ -477,6 +476,7 @@ void beginDrag(Drag& drag, HWND hwnd, bool resize, POINT point) {
 
 	if (maximized && !restoreUnderCursor(drag)) return;
 	if (!drag.tiled && !tiledMove && !maximized) prepareSnap(drag);
+	SetPropW(hwnd, L"qs.drag", reinterpret_cast<HANDLE>(1)); // NOLINT(performance-no-int-to-ptr)
 	drag.alive = true;
 }
 
@@ -617,6 +617,8 @@ void finishDrag(Drag& drag) {
 
 		if (drag.resize) anchorResized(drag);
 	}
+
+	if (drag.hwnd != nullptr) RemovePropW(drag.hwnd, L"qs.drag");
 
 	if (drag.notified) {
 		if (auto* gui = gGuiWindow.load()) {

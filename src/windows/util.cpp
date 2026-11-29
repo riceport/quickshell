@@ -51,8 +51,26 @@ struct ExpectedWork {
 	QRect work;
 	qint64 until = 0;
 };
+bool gRiceportWorkArea = false;
 std::mutex gExpectedMutex;                              // NOLINT
 std::unordered_map<HMONITOR, ExpectedWork> gExpectedWork; // NOLINT
+}
+
+void setRiceportWorkArea(bool enabled) {
+	auto lock = std::lock_guard(gExpectedMutex);
+	if (gRiceportWorkArea == enabled) return;
+	gRiceportWorkArea = enabled;
+	gExpectedWork.clear();
+}
+
+void invalidateExpectedWorkAreas() {
+	auto lock = std::lock_guard(gExpectedMutex);
+	gExpectedWork.clear();
+}
+
+bool riceportWorkArea() {
+	auto lock = std::lock_guard(gExpectedMutex);
+	return gRiceportWorkArea;
 }
 
 void expectWorkArea(HMONITOR monitor, const QRect& work, int ms) {
@@ -86,6 +104,36 @@ void clearOwnReservation(HWND hwnd) {
 	gOwnReservations.erase(hwnd);
 }
 
+QRect panelReservation(HWND hwnd, const QRect& monitor, UINT edge, const QRect& native) {
+	auto lock = std::lock_guard(gExpectedMutex);
+	if (!gRiceportWorkArea) return native;
+	const bool horizontal = edge == ABE_TOP || edge == ABE_BOTTOM;
+	auto distance = [&](const QRect& rect) {
+		switch (edge) {
+		case ABE_TOP: return rect.top() - monitor.top();
+		case ABE_BOTTOM: return monitor.bottom() - rect.bottom();
+		case ABE_LEFT: return rect.left() - monitor.left();
+		default: return monitor.right() - rect.right();
+		}
+	};
+	int offset = 0;
+	for (const auto& [other, own]: gOwnReservations) {
+		if (other == hwnd || own.monitor != monitor || own.edge != edge || !IsWindow(other)) continue;
+		if (distance(own.reserved) < distance(native))
+			offset += horizontal ? own.reserved.height() : own.reserved.width();
+	}
+	const int size = horizontal ? native.height() : native.width();
+	auto result = monitor;
+	switch (edge) {
+	case ABE_TOP: result.setTop(monitor.top() + offset); result.setHeight(size); break;
+	case ABE_BOTTOM: result.setBottom(monitor.bottom() - offset); result.setTop(result.bottom() - size + 1); break;
+	case ABE_LEFT: result.setLeft(monitor.left() + offset); result.setWidth(size); break;
+	case ABE_RIGHT: result.setRight(monitor.right() - offset); result.setLeft(result.right() - size + 1); break;
+	default: return native;
+	}
+	return result.intersected(monitor);
+}
+
 MonitorRects monitorRects(HMONITOR monitor) {
 	MonitorRects rects;
 	if (monitor == nullptr) return rects;
@@ -99,8 +147,20 @@ MonitorRects monitorRects(HMONITOR monitor) {
 	rects.valid = true;
 
 	auto lock = std::lock_guard(gExpectedMutex);
+	if (gRiceportWorkArea) rects.work = rects.monitor;
 	for (const auto& [hwnd, own]: gOwnReservations) {
-		if (own.monitor != rects.monitor || !rects.work.intersects(own.reserved)) continue;
+		if (own.monitor != rects.monitor || !IsWindow(hwnd)) continue;
+		if (gRiceportWorkArea) {
+			switch (own.edge) {
+			case ABE_TOP: rects.work.setTop(std::min(rects.work.bottom(), rects.work.top() + own.reserved.height())); break;
+			case ABE_BOTTOM: rects.work.setBottom(std::max(rects.work.top(), rects.work.bottom() - own.reserved.height())); break;
+			case ABE_LEFT: rects.work.setLeft(std::min(rects.work.right(), rects.work.left() + own.reserved.width())); break;
+			case ABE_RIGHT: rects.work.setRight(std::max(rects.work.left(), rects.work.right() - own.reserved.width())); break;
+			default: break;
+			}
+			continue;
+		}
+		if (!rects.work.intersects(own.reserved)) continue;
 		switch (own.edge) {
 		case ABE_TOP: rects.work.setTop(std::max(rects.work.top(), own.reserved.bottom() + 1)); break;
 		case ABE_BOTTOM: rects.work.setBottom(std::min(rects.work.bottom(), own.reserved.top() - 1)); break;

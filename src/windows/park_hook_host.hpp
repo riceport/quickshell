@@ -19,6 +19,7 @@ public:
 	void setAllowed(bool allowed);
 	void setExcluded(const QStringList& excluded);
 	void setParking(bool parking);
+	void shutdown();
 	[[nodiscard]] bool active() const { return this->installed; }
 	void pushExcluded();
 

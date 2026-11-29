@@ -294,6 +294,7 @@ public:
 			panel->stuckDesktop = current;
 		}
 
+		WinPanelWindow::restackScreenDecorations();
 		if (!deferred) return;
 		auto generation = ++this->verifyGeneration;
 		QTimer::singleShot(UNBOUND_VERIFY_MS, VirtualDesktops::instance(), [this, generation] {
@@ -367,6 +368,7 @@ public:
 	[[nodiscard]] bool fullscreenAppActive() const {
 		if (!this->mFullscreenApp) return false;
 		auto* foreground = GetForegroundWindow();
+		if (foreground != nullptr && isOwnProcessWindow(foreground)) return false;
 		RECT frame {};
 		MONITORINFO monitor {.cbSize = sizeof(MONITORINFO)};
 		if (foreground == nullptr || !GetWindowRect(foreground, &frame)
@@ -1109,7 +1111,10 @@ void WinPanelWindow::updateLayer() {
 		auto delayingBar = stack->barLeavingScreen(*this);
 		auto behind = ((stack->fullscreenAppActive() && !gCoverActive && !stack->dwindleBarAbove(*this))
 		               || stack->shellFullscreen(hwnd)) && !delayingBar && !holdingBar;
-		behind = behind || gCoverOverPanels;
+		// Stationary screen decorations must not disappear during workspace transitions.
+		const bool screenFrame = this->bNamespace.value() == QStringLiteral("quickshell:screenframe")
+		                      || this->bNamespace.value() == QStringLiteral("quickshell:screenframe-corner");
+		behind = behind || (gCoverOverPanels && !screenFrame);
 		insertAfter = behind ? HWND_BOTTOM : HWND_TOPMOST;
 	}
 		break;
@@ -1171,6 +1176,21 @@ void WinPanelWindow::setCoverOverPanels(bool active) {
 }
 
 void WinPanelWindow::recheckFullscreenApp() { WinPanelStack::instance()->recheckFullscreenApp(); }
+
+void WinPanelWindow::restackScreenDecorations() {
+	for (auto* panel: WinPanelStack::instance()->panels()) {
+		if (panel->bNamespace.value() != QStringLiteral("quickshell:screenframe")
+		    && panel->bNamespace.value() != QStringLiteral("quickshell:screenframe-corner")) continue;
+		if (panel->hwnd() != nullptr && IsWindowVisible(panel->hwnd())) panel->updateLayer();
+	}
+}
+
+void WinPanelWindow::workAreaPolicyChanged() {
+	for (auto* panel: WinPanelStack::instance()->panels()) {
+		panel->appBar.invalidatePosition();
+		panel->scheduleUpdateDimensions();
+	}
+}
 
 void WinPanelWindow::setShellFullscreen(const QSet<HMONITOR>& monitors,
                                        const QHash<HMONITOR, HWND>& managed) {
@@ -1684,6 +1704,9 @@ bool WinPanelWindow::handleNativeMessage(MSG* msg, qintptr* result) {
 	switch (msg->message) {
 	case WM_ACTIVATE:
 		this->appBar.notifyActivate();
+		if (LOWORD(msg->wParam) != WA_INACTIVE) {
+			QTimer::singleShot(0, this, [] { WinPanelWindow::restackScreenDecorations(); });
+		}
 
 		if (LOWORD(msg->wParam) == WA_INACTIVE
 		    && this->bKeyboardFocus == PanelKeyboardFocus::Exclusive)
@@ -1708,6 +1731,12 @@ bool WinPanelWindow::handleNativeMessage(MSG* msg, qintptr* result) {
 	case WM_THEMECHANGED:
 	case WM_SYSCOLORCHANGE:
 		if (auto* manager = BlurManager::instance()) manager->scheduleSystemCheck();
+		if (msg->message == WM_SETTINGCHANGE && msg->wParam == SPI_SETWORKAREA) {
+			invalidateExpectedWorkAreas();
+			this->appBar.invalidatePosition();
+			this->scheduleUpdateDimensions();
+			if (auto* tiling = TilingManager::active()) tiling->workAreaChanged();
+		}
 		break;
 	case WM_POWERBROADCAST:
 		if (msg->wParam == PBT_APMPOWERSTATUSCHANGE) {

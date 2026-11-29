@@ -2,7 +2,9 @@
 
 #include <cwchar>
 
+#ifdef QS_PARK_HAS_MINHOOK
 #include <MinHook.h>
+#endif
 
 #include "game_rules.hpp"
 #include "park_rules.hpp"
@@ -13,6 +15,8 @@ constexpr int MAX_NAME = 64;
 #pragma section(".qsshared", read, write, shared)
 __declspec(allocate(".qsshared")) volatile LONG gEnabled = 0;                      // NOLINT
 __declspec(allocate(".qsshared")) volatile DWORD gShellPid = 0;                    // NOLINT
+__declspec(allocate(".qsshared")) volatile LONG gShutdown = 0;                   // NOLINT
+__declspec(allocate(".qsshared")) volatile LONG gShutdownEpoch = 0;              // NOLINT
 __declspec(allocate(".qsshared")) volatile LONG gExcludedCount = 0;                // NOLINT
 __declspec(allocate(".qsshared")) wchar_t gExcluded[MAX_EXCLUDED][MAX_NAME] = {}; // NOLINT
 
@@ -22,11 +26,13 @@ constexpr const wchar_t* PROP_PARKED = L"qs.parked";
 constexpr const wchar_t* PROP_X = L"qs.px";
 constexpr const wchar_t* PROP_Y = L"qs.py";
 constexpr const wchar_t* PROP_SET = L"qs.pset";
-constexpr const wchar_t* PROP_TILED = L"qs.nomin";
 constexpr DWORD GIVE_UP_MS = 5000;
 
 enum class Here : LONG { Unknown, Active, Inert };
 volatile LONG gHere = static_cast<LONG>(Here::Unknown); // NOLINT
+
+#ifdef QS_PARK_HAS_MINHOOK
+constexpr const wchar_t* PROP_TILED = L"qs.nomin";
 
 using SetWindowPosFn = BOOL(WINAPI*)(HWND, HWND, int, int, int, int, UINT);
 using MoveWindowFn = BOOL(WINAPI*)(HWND, int, int, int, int, BOOL);
@@ -37,6 +43,7 @@ SetWindowPosFn gSetWindowPos = nullptr;             // NOLINT
 MoveWindowFn gMoveWindow = nullptr;                 // NOLINT
 SetWindowPlacementFn gSetWindowPlacement = nullptr; // NOLINT
 DeferWindowPosFn gDeferWindowPos = nullptr;         // NOLINT
+#endif
 thread_local bool gOwnCall = false;                 // NOLINT
 
 bool excludedByUser(const wchar_t* name) {
@@ -62,6 +69,7 @@ bool inertHere() {
 	return here == Here::Inert;
 }
 
+#ifdef QS_PARK_HAS_MINHOOK
 bool tiled(HWND hwnd) {
 	return !gOwnCall && hwnd != nullptr && GetPropW(hwnd, PROP_TILED) != nullptr && GetAncestor(hwnd, GA_ROOT) == hwnd
 	    && IsIconic(hwnd) == FALSE && IsZoomed(hwnd) == FALSE;
@@ -121,13 +129,30 @@ HDWP WINAPI hookDeferWindowPos(HDWP batch, HWND hwnd, HWND after, int x, int y, 
 	return gDeferWindowPos(batch, hwnd, after, x, y, cx, cy, flags);
 }
 
-void pinHere() {
-	HMODULE self = nullptr;
-	GetModuleHandleExW(
-	    GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
-	    reinterpret_cast<LPCWSTR>(&hookSetWindowPos), // NOLINT
-	    &self
-	);
+// Every injected process owns a *releasable* reference for as long as its
+// MinHook detours exist. Pinning the DLL made old builds impossible to unload.
+DWORD WINAPI superviseHooks(void* parameter) {
+	auto* self = static_cast<HMODULE>(parameter);
+	const DWORD shellPid = gShellPid;
+	const LONG generation = InterlockedCompareExchange(&gShutdownEpoch, 0, 0);
+	auto* shell = OpenProcess(SYNCHRONIZE, FALSE, shellPid);
+	for (;;) {
+		if (InterlockedCompareExchange(&gShutdown, 0, 0) != 0) break;
+		if (InterlockedCompareExchange(&gShutdownEpoch, 0, 0) != generation) break;
+		if (shell != nullptr) {
+			if (WaitForSingleObject(shell, 100) != WAIT_TIMEOUT) break;
+		} else {
+			// A shell that no longer exists must not leave live detours behind.
+			auto* probe = OpenProcess(SYNCHRONIZE, FALSE, shellPid);
+			if (probe == nullptr) break;
+			shell = probe;
+		}
+	}
+	if (shell != nullptr) CloseHandle(shell);
+	InterlockedExchange(&gHere, static_cast<LONG>(Here::Inert));
+	MH_DisableHook(MH_ALL_HOOKS);
+	MH_Uninitialize();
+	FreeLibraryAndExitThread(self, 0);
 }
 
 template <typename Fn>
@@ -142,13 +167,21 @@ void hookApi(const char* name, Fn detour, Fn* original) {
 void hookHere() {
 	static volatile LONG started = 0;
 	if (InterlockedExchange(&started, 1) != 0) return;
-	pinHere();
-	if (MH_Initialize() != MH_OK) return;
+	if (InterlockedCompareExchange(&gShutdown, 0, 0) != 0) return;
+	HMODULE self = nullptr;
+	if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+	                        reinterpret_cast<LPCWSTR>(&hookSetWindowPos), &self)) return; // NOLINT
+	if (MH_Initialize() != MH_OK) { FreeLibrary(self); return; }
 	hookApi("SetWindowPos", &hookSetWindowPos, &gSetWindowPos);
 	hookApi("MoveWindow", &hookMoveWindow, &gMoveWindow);
 	hookApi("SetWindowPlacement", &hookSetWindowPlacement, &gSetWindowPlacement);
 	hookApi("DeferWindowPos", &hookDeferWindowPos, &gDeferWindowPos);
+	auto* worker = CreateThread(nullptr, 0, &superviseHooks, self, 0, nullptr);
+	if (worker == nullptr) { MH_DisableHook(MH_ALL_HOOKS); MH_Uninitialize(); FreeLibrary(self); return; }
+	CloseHandle(worker);
 }
+
+#endif
 
 int parkedTop() { return GetSystemMetrics(SM_YVIRTUALSCREEN) + GetSystemMetrics(SM_CYVIRTUALSCREEN) + 100; }
 
@@ -206,8 +239,10 @@ void onPosChanged(HWND hwnd, const WINDOWPOS* pos) {
 extern "C" {
 
 __declspec(dllexport) LRESULT CALLBACK qsParkCallWndProc(int code, WPARAM wParam, LPARAM lParam) {
-	if (code == HC_ACTION && !inertHere()) {
+	if (code == HC_ACTION && InterlockedCompareExchange(&gShutdown, 0, 0) == 0 && !inertHere()) {
+#ifdef QS_PARK_HAS_MINHOOK
 		hookHere();
+#endif
 		const auto* cwp = reinterpret_cast<const CWPSTRUCT*>(lParam); // NOLINT
 		if (gEnabled != 0 && cwp->lParam != 0) {
 			const auto* pos = reinterpret_cast<const WINDOWPOS*>(cwp->lParam); // NOLINT
@@ -220,7 +255,14 @@ __declspec(dllexport) LRESULT CALLBACK qsParkCallWndProc(int code, WPARAM wParam
 
 __declspec(dllexport) void qsParkSetEnabled(BOOL enabled, DWORD shellPid) {
 	gShellPid = shellPid;
+	if (shellPid != 0) InterlockedExchange(&gShutdown, 0);
 	InterlockedExchange(&gEnabled, enabled != FALSE ? 1 : 0);
+}
+
+__declspec(dllexport) void qsParkShutdown() {
+	InterlockedExchange(&gEnabled, 0);
+	InterlockedExchange(&gShutdown, 1);
+	InterlockedIncrement(&gShutdownEpoch);
 }
 
 __declspec(dllexport) void qsParkSetExcluded(const wchar_t* const* names, int count) {

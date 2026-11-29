@@ -307,6 +307,10 @@ private:
 	void takeOut(Managed& m);
 	void clearMaximized(Layout* layout, const TrackedWindow* except, bool animate);
 	void dropEmptyLayouts();
+	HWND refreshCoverFades(Layout* layout);
+	bool beginDwindleRoute(Layout* layout);
+	bool markDwindleOwners(Layout* layout);
+	void clearDwindleRoute(HMONITOR monitor);
 	void apply(Layout* layout);
 	void openStartupLayouts();
 	QSet<Layout*> startupLayouts;
@@ -467,6 +471,12 @@ private:
 
 	HANDLE ownerMutex = nullptr;
 	QTimer syncTimer;
+	QTimer coverFadeTimer;
+	QTimer nativeClipTimer;
+	bool nativeClipWasReady = false;
+	quint64 nativeClipLastRequested = 0;
+	QSet<HMONITOR> dwindleRouteMonitors;
+	QHash<HMONITOR, QSet<HWND>> dwindleOwnedWindows;
 	QTimer restackTimer;
 	QTimer verifyTimer;
 	QTimer deadlineTimer;

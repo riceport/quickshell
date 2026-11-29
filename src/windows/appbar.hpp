@@ -20,7 +20,7 @@ public:
 
 	[[nodiscard]] bool registered() const { return this->mRegistered; }
 	[[nodiscard]] HWND hwnd() const { return this->mHwnd; }
-	[[nodiscard]] QRect reservedRect() const { return this->mReserved; }
+	[[nodiscard]] QRect reservedRect() const;
 
 	QRect reserve(HWND hwnd, UINT edge, const QRect& monitor, qint32 size);
 

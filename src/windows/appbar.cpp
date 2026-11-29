@@ -144,13 +144,17 @@ bool WinAppBar::ensureRegistered(HWND hwnd) {
 	return true;
 }
 
+QRect WinAppBar::reservedRect() const {
+	return panelReservation(this->mHwnd, this->mMonitor, this->mEdge, this->mReserved);
+}
+
 QRect WinAppBar::reserve(HWND hwnd, UINT edge, const QRect& monitor, qint32 size) {
 	if (hwnd == nullptr || size <= 0 || !monitor.isValid()) return {};
 
 	if (this->mPositionValid && this->mRegistered && this->mHwnd == hwnd && this->mEdge == edge
 	    && this->mMonitor == monitor && this->mSize == size)
 	{
-		return this->mReserved;
+		return this->reservedRect();
 	}
 
 	auto yield = TrayHookYield();
@@ -210,7 +214,7 @@ QRect WinAppBar::reserve(HWND hwnd, UINT edge, const QRect& monitor, qint32 size
 			TilingManager::instance()->workAreaChanged();
 		});
 	}
-	return this->mReserved;
+	return this->reservedRect();
 }
 
 void WinAppBar::invalidatePosition() { this->mPositionValid = false; }

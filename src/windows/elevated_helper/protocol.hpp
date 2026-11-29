@@ -21,10 +21,11 @@ enum class Op : std::uint32_t {
 	MoveToDesktop = 5,
 	KeyListen = 6,
 	SetProp = 7,
+	DwmClip = 8,
 };
 
 inline constexpr const wchar_t* PROP_NAMES[] = {
-    L"qs.nomin", L"qs.tw", L"qs.th", L"qs.clipped", L"qs.drag", L"qs.gx", L"qs.gy", L"qs.gw", L"qs.gh",
+    L"qs.nomin", L"qs.tw", L"qs.th", L"qs.clipped", L"qs.drag", L"qs.gx", L"qs.gy", L"qs.gw", L"qs.gh", L"qs.sceneowner",
 };
 
 inline int propIndex(const wchar_t* name) {

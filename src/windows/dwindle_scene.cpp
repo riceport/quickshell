@@ -31,6 +31,7 @@
 #include "scratchpad.hpp"
 #include "tiling.hpp"
 #include "util.hpp"
+#include "window_decorations.hpp"
 #include "window_tracker.hpp"
 
 namespace qs::windows {
@@ -70,6 +71,11 @@ std::function<bool(HWND)>& occlusionStager() {
 std::function<void(const QList<HWND>&)>& releaser() {
 	static auto* release = new std::function<void(const QList<HWND>&)>();
 	return *release;
+}
+
+std::function<void(HMONITOR)>& hiddenCallback() {
+	static auto* callback = new std::function<void(HMONITOR)>();
+	return *callback;
 }
 constexpr auto OverlayClass = L"Quickshell.DwindleComposition";
 constexpr WORD SharedThumbnailOrdinal = 147;
@@ -146,32 +152,17 @@ float windowRadius(HWND hwnd) {
 	DwmGetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &preference, sizeof(preference));
 	if (preference == DWMWCP_DONOTROUND) return 0;
 	const auto smallCorner = preference == DWMWCP_ROUNDSMALL;
+	const auto dpi = GetDpiForWindow(hwnd);
+	const auto scale = dpi == 0 ? 1.0f : dpi / 96.0f;
+	const auto override = DecorationManager::instance()->cornerRadiusOverride();
+	if (override > 0) return override * scale * (smallCorner ? 0.5f : 1.0f);
+
 	bool configured = false;
 	const auto radius = qEnvironmentVariableIntValue(
 	    smallCorner ? "II_DWINDLE_SMALL_CORNER_RADIUS" : "II_DWINDLE_CORNER_RADIUS", &configured
 	);
-	auto dip = configured && radius >= 0 && radius <= 64 ? radius : (smallCorner ? 4 : 8);
-	if (!configured) {
-		// Windhawk's custom-corner-radius hooks DWM itself: DWMWA_WINDOW_CORNER_PREFERENCE
-		// still reports the *style*, not the radius displayed by the compositor.
-		// Mirror the enabled mod's settings instead of assuming Windows' 4/8 DIP defaults.
-		constexpr auto* mod = L"SOFTWARE\\Windhawk\\Engine\\Mods\\custom-corner-radius";
-		DWORD disabled = 1;
-		DWORD size = sizeof(disabled);
-		if (RegGetValueW(HKEY_LOCAL_MACHINE, mod, L"Disabled", RRF_RT_REG_DWORD,
-		                 nullptr, &disabled, &size) == ERROR_SUCCESS && disabled == 0) {
-			constexpr auto* settings =
-			    L"SOFTWARE\\Windhawk\\Engine\\Mods\\custom-corner-radius\\Settings";
-			DWORD value = 0;
-			size = sizeof(value);
-			if (RegGetValueW(HKEY_LOCAL_MACHINE, settings,
-			                 smallCorner ? L"smallRadius" : L"radius", RRF_RT_REG_DWORD,
-			                 nullptr, &value, &size) == ERROR_SUCCESS && value <= 64)
-				dip = static_cast<int>(value);
-		}
-	}
-	const auto dpi = GetDpiForWindow(hwnd);
-	return dip * (dpi == 0 ? 1.0f : dpi / 96.0f);
+	const auto dip = configured && radius >= 0 && radius <= 64 ? radius : (smallCorner ? 4 : 8);
+	return dip * scale;
 }
 
 QImage captureWorkspace(const QRect& work, HWND window = nullptr) {
@@ -550,7 +541,7 @@ Graphics& graphics() {
 
 class Scene {
 public:
-	explicit Scene(const QRect& work, HWND dim = nullptr): work(work), dim(dim) {
+	explicit Scene(const QRect& work, HWND dim, HMONITOR monitor): work(work), dim(dim), monitor(monitor) {
 		this->idle.setSingleShot(true);
 		QObject::connect(&this->idle, &QTimer::timeout, &this->idle, [this] { this->settle(); });
 		this->closeExpiry.setSingleShot(true);
@@ -583,6 +574,7 @@ public:
 
 	QRect work;
 	HWND dim = nullptr;
+	HMONITOR monitor = nullptr;
 
 private:
 	QRect visibleWork;
@@ -2091,6 +2083,7 @@ void Scene::settle() {
 }
 
 void Scene::hide() {
+	const bool hadHost = this->host != nullptr;
 	{
 		auto& registry = dragScenes();
 		auto lock = std::lock_guard(registry.mutex);
@@ -2140,6 +2133,9 @@ void Scene::hide() {
 	if (this->host != nullptr) DestroyWindow(this->host);
 	this->host = nullptr;
 	this->backdropWindow = nullptr;
+	// This is later than release(): the DComp overlay is no longer able to
+	// compete with a native DWM transform when we return window ownership.
+	if (hadHost && hiddenCallback()) hiddenCallback()(this->monitor);
 }
 
 HWND underlayDim(HMONITOR monitor) {
@@ -2183,7 +2179,7 @@ void DwindleScene::snapshotClose(HMONITOR monitor, const QRect& work, HWND windo
 	auto& scene = scenes()[monitor];
 	const auto viewport = sceneViewport(monitor, work);
 	if (scene == nullptr || scene->work != viewport || scene->dim != underlayDim(monitor))
-		scene = std::make_unique<Scene>(viewport, underlayDim(monitor));
+		scene = std::make_unique<Scene>(viewport, underlayDim(monitor), monitor);
 	scene->snapshotClose(window);
 }
 
@@ -2261,7 +2257,7 @@ void DwindleScene::prepareClose(HMONITOR monitor, const QRect& work, HWND window
 	if (snapshot.bounds.isEmpty() || !viewport.contains(snapshot.bounds)) return;
 	auto& scene = scenes()[monitor];
 	if (scene == nullptr || scene->work != viewport || scene->dim != underlayDim(monitor))
-		scene = std::make_unique<Scene>(viewport, underlayDim(monitor));
+		scene = std::make_unique<Scene>(viewport, underlayDim(monitor), monitor);
 	snapshot.captured = now;
 	scene->acceptCachedClose(window, std::move(snapshot));
 }
@@ -2308,7 +2304,7 @@ void DwindleScene::present(HMONITOR monitor, const QRect& work, const QList<Dwin
 	    && found->second->matches(tiles) && found->second->focusedWindow() == focused) return;
 	auto& scene = scenes()[monitor];
 	if (scene == nullptr || scene->work != viewport || scene->dim != underlayDim(monitor))
-		scene = std::make_unique<Scene>(viewport, underlayDim(monitor));
+		scene = std::make_unique<Scene>(viewport, underlayDim(monitor), monitor);
 	if (!scene->show(tiles, work, focused, !changed && !closing)) {
 		qCDebug(logDwindleScene) << "Using immediate placement";
 		DwindleScene::dismiss(monitor);
@@ -2325,7 +2321,7 @@ void DwindleScene::cover(HMONITOR monitor, const QRect& work, const QList<Dwindl
 		return;
 	}
 	if (scene == nullptr || scene->work != viewport || scene->dim != underlayDim(monitor))
-		scene = std::make_unique<Scene>(viewport, underlayDim(monitor));
+		scene = std::make_unique<Scene>(viewport, underlayDim(monitor), monitor);
 	if (!scene->show(tiles, work, scene->focusedWindow())) {
 		qCDebug(logDwindleScene) << "Could not cover" << tiles.size() << "tiles";
 		DwindleScene::dismiss(monitor);
@@ -2349,6 +2345,11 @@ void DwindleScene::dismiss(HMONITOR monitor) {
 bool DwindleScene::presenting(HMONITOR monitor) {
 	auto found = scenes().find(monitor);
 	return found != scenes().end() && found->second->ownsPlacement();
+}
+
+bool DwindleScene::active(HMONITOR monitor) {
+	auto found = scenes().find(monitor);
+	return found != scenes().end() && found->second != nullptr && found->second->visible();
 }
 
 std::optional<HWND> DwindleScene::windowAt(POINT point, HWND nativeHit) {
@@ -2386,6 +2387,10 @@ void DwindleScene::onOcclusion(std::function<bool(HWND)> stage) {
 
 void DwindleScene::onRelease(std::function<void(const QList<HWND>&)> release) {
 	releaser() = std::move(release);
+}
+
+void DwindleScene::onHidden(std::function<void(HMONITOR)> hidden) {
+	hiddenCallback() = std::move(hidden);
 }
 
 HWND DwindleScene::coverUnder(HWND window) {

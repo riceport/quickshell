@@ -276,6 +276,13 @@ bool moveToDesktop(HWND hwnd, int index) {
 	return send(hwnd, request) != FALSE;
 }
 
+bool controlDwmClip(bool enabled) {
+	Request request;
+	request.op = Op::DwmClip;
+	request.command = enabled ? 1 : 0;
+	return send(reinterpret_cast<HWND>(static_cast<std::uintptr_t>(GetCurrentProcessId())), request) != FALSE; // NOLINT
+}
+
 BOOL setProp(HWND hwnd, const wchar_t* name, HANDLE value) {
 	if (!needsHelper(hwnd)) return SetPropW(hwnd, name, value);
 	const auto index = propIndex(name);

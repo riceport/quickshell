@@ -67,6 +67,25 @@ bool sameUser(DWORD pid) {
 	return sid != nullptr && EqualSid(sid, sidOf(gUser)) != FALSE;
 }
 
+bool launchDwmClip(bool enabled, DWORD owner) {
+	wchar_t self[MAX_PATH] {};
+	const auto length = GetModuleFileNameW(nullptr, self, MAX_PATH);
+	if (length == 0 || length >= MAX_PATH) return false;
+	std::wstring path(self, length);
+	path = path.substr(0, path.find_last_of(L'\\') + 1) + L"qs-dwm-clip-host.exe";
+	if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) return false;
+	std::wstring command = L"\"" + path + (enabled ? L"\" --start " + std::to_wstring(owner)
+	                                                      : L"\" --stop");
+	STARTUPINFOW startup {};
+	startup.cb = sizeof(startup);
+	PROCESS_INFORMATION process {};
+	if (!CreateProcessW(path.c_str(), command.data(), nullptr, nullptr, FALSE,
+	                    CREATE_NO_WINDOW, nullptr, nullptr, &startup, &process)) return false;
+	CloseHandle(process.hThread);
+	CloseHandle(process.hProcess);
+	return true;
+}
+
 bool validTarget(HWND hwnd) {
 	if (hwnd == nullptr || !IsWindow(hwnd)) return false;
 	if (GetAncestor(hwnd, GA_ROOT) != hwnd) return false;
@@ -202,6 +221,18 @@ Reply handle(const Request& request) {
 			return reply;
 		}
 		break;
+	}
+	case Op::DwmClip: {
+		const auto owner = static_cast<DWORD>(request.hwnd);
+		if (request.hwnd != owner || !sameUser(owner) ||
+		    (request.command != 0 && request.command != 1))
+		{
+			reply.error = ERROR_ACCESS_DENIED;
+			return reply;
+		}
+		reply.ok = launchDwmClip(request.command != 0, owner) ? 1 : 0;
+		if (!reply.ok) reply.error = GetLastError();
+		return reply;
 	}
 	default: reply.error = ERROR_NOT_SUPPORTED; return reply;
 	}

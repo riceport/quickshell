@@ -39,6 +39,7 @@ public:
 	void setCorners(const QString& corners);
 	[[nodiscard]] int cornerRadius() const { return this->mCornerRadius; }
 	void setCornerRadius(int radius);
+	[[nodiscard]] int cornerRadiusOverride() const;
 	[[nodiscard]] qreal activeOpacity() const { return this->mActiveOpacity; }
 	void setActiveOpacity(qreal opacity);
 	[[nodiscard]] qreal inactiveOpacity() const { return this->mInactiveOpacity; }

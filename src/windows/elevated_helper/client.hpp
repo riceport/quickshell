@@ -18,6 +18,7 @@ BOOL showWindowAsync(HWND hwnd, int command);
 BOOL setWindowPlacement(HWND hwnd, const WINDOWPLACEMENT* placement);
 bool pinWindow(HWND hwnd, bool pinned);
 bool moveToDesktop(HWND hwnd, int index);
+bool controlDwmClip(bool enabled);
 BOOL setProp(HWND hwnd, const wchar_t* name, HANDLE value);
 HANDLE removeProp(HWND hwnd, const wchar_t* name);
 

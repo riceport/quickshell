@@ -101,6 +101,8 @@ public:
 	static void setCoverActive(bool active);
 	static void setCoverOverPanels(bool active);
 	static void recheckFullscreenApp();
+	static void workAreaPolicyChanged();
+	static void restackScreenDecorations();
 	static void setShellFullscreen(const QSet<HMONITOR>& monitors,
 	                               const QHash<HMONITOR, HWND>& managed = {});
 

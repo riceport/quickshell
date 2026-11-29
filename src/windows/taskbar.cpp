@@ -23,6 +23,8 @@
 #include "input_mask.hpp"
 #include "startup.hpp"
 #include "util.hpp"
+#include "tiling.hpp"
+#include "panel_window.hpp"
 
 namespace qs::windows {
 
@@ -261,6 +263,7 @@ TaskbarManager::TaskbarManager(QObject* parent): QObject(parent) {
 		auto schedule = [this]() { this->displayTimer.start(); };
 		auto watchScreen = [this, schedule](QScreen* screen) {
 			QObject::connect(screen, &QScreen::geometryChanged, this, schedule);
+			QObject::connect(screen, &QScreen::availableGeometryChanged, this, schedule);
 			QObject::connect(screen, &QScreen::logicalDotsPerInchChanged, this, schedule);
 		};
 
@@ -281,7 +284,7 @@ TaskbarManager::TaskbarManager(QObject* parent): QObject(parent) {
 
 	QObject::connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this, [this]() {
 		this->setSuppressSnapBar(false);
-		this->disable(false);
+		this->disable(true);
 	});
 
 	startup::afterFirstFrame(this, [this]() {
@@ -291,7 +294,7 @@ TaskbarManager::TaskbarManager(QObject* parent): QObject(parent) {
 
 TaskbarManager::~TaskbarManager() {
 	this->setSuppressSnapBar(false);
-	this->disable(false);
+	this->disable(true);
 }
 
 void TaskbarManager::setSuppressSnapBar(bool enabled) {
@@ -365,11 +368,15 @@ void TaskbarManager::setHoverOnly(bool hoverOnly) {
 void TaskbarManager::setAlwaysHidden(bool alwaysHidden) {
 	if (alwaysHidden == this->mAlwaysHidden) return;
 	this->mAlwaysHidden = alwaysHidden;
+	setRiceportWorkArea(alwaysHidden);
 	this->refreshMode();
+	WinPanelWindow::workAreaPolicyChanged();
 	emit this->alwaysHiddenChanged();
+	if (auto* tiling = TilingManager::active()) tiling->workAreaChanged();
 }
 
 void TaskbarManager::refreshMode() {
+	if (this->enabled && this->mAlwaysHidden) this->restoreLegacyAutoHide();
 	if (!this->mHoverOnly && !this->mAlwaysHidden) {
 		this->disable(true);
 		return;
@@ -387,19 +394,8 @@ void TaskbarManager::refreshMode() {
 	}
 }
 
-void TaskbarManager::turnOffAutoHide() {
-	if (this->enabled) return;
+void TaskbarManager::turnOffAutoHide() { if (!this->enabled) { this->restoreLegacyAutoHide(); showAllTaskbars(); } }
 
-	gTurnedOnAutoHide.store(false);
-	setAutoHideOwned(false);
-
-	if ((appBarState() & ABS_AUTOHIDE) != 0) {
-		setAutoHide(false);
-		qCInfo(logTaskbar) << "Turned taskbar auto-hide off for the Windows taskbar mode.";
-	}
-
-	showAllTaskbars();
-}
 
 void TaskbarManager::showAfterShell() { showAllTaskbars(); }
 
@@ -408,32 +404,14 @@ void TaskbarManager::restoreForCrash() {
 	if (gConcealing.load()) showAllTaskbars();
 }
 
-void TaskbarManager::releaseStaleAutoHide() {
-	if (this->enabled || gTurnedOnAutoHide.load() || !autoHideOwned()) return;
+void TaskbarManager::releaseStaleAutoHide() { this->restoreLegacyAutoHide(); }
 
-	if ((appBarState() & ABS_AUTOHIDE) != 0) {
-		setAutoHide(false);
-		qCInfo(logTaskbar) << "Hover only mode is off; turned taskbar auto-hide back off.";
-	}
-
-	setAutoHideOwned(false);
-}
 
 void TaskbarManager::enable() {
 	if (this->enabled) return;
 	this->enabled = true;
 
-	auto owned = autoHideOwned();
-
-	if ((appBarState() & ABS_AUTOHIDE) == 0) {
-		setAutoHide(true);
-		gTurnedOnAutoHide.store(true);
-		if (!owned) setAutoHideOwned(true);
-		qCInfo(logTaskbar) << "Turned on taskbar auto-hide for hover only mode"
-		                   << "(undone when hover only mode is turned off).";
-	} else if (owned) {
-		gTurnedOnAutoHide.store(true);
-	}
+	this->restoreLegacyAutoHide();
 
 	this->findBars();
 
@@ -451,9 +429,19 @@ void TaskbarManager::enable() {
 	else this->conceal();
 }
 
+void TaskbarManager::restoreLegacyAutoHide() {
+	// Restore only settings previously changed by an older Riceport build.
+	if (!autoHideOwned() || explorerTaskbarWindow() == nullptr) return;
+	if ((appBarState() & ABS_AUTOHIDE) != 0) setAutoHide(false);
+	if ((appBarState() & ABS_AUTOHIDE) != 0) return;
+	setAutoHideOwned(false);
+	gTurnedOnAutoHide.store(false);
+}
+
 void TaskbarManager::disable(bool restoreAutoHide) {
 	if (!this->enabled) return;
 	this->enabled = false;
+	setRiceportWorkArea(false);
 	this->revealed = false;
 	this->checkTimer.stop();
 
@@ -465,14 +453,7 @@ void TaskbarManager::disable(bool restoreAutoHide) {
 	showAllTaskbars();
 	gConcealing.store(false);
 
-	if (!restoreAutoHide) return;
-
-	if (gTurnedOnAutoHide.exchange(false)) {
-		setAutoHide(false);
-		qCInfo(logTaskbar) << "Hover only mode turned off; turned taskbar auto-hide back off.";
-	}
-
-	setAutoHideOwned(false);
+	if (restoreAutoHide) this->restoreLegacyAutoHide();
 }
 
 void TaskbarManager::findBars() {
@@ -720,6 +701,7 @@ void TaskbarManager::onCursorMoved(QPoint position) {
 
 void TaskbarManager::onCheck() {
 	if (!this->enabled) return;
+	this->restoreLegacyAutoHide();
 
 	auto stale = this->bars.isEmpty();
 	for (const auto& bar: this->bars) stale = stale || !IsWindow(bar.hwnd);
@@ -752,7 +734,10 @@ void TaskbarManager::onCheck() {
 }
 
 void TaskbarManager::onDisplayChanged() {
+	invalidateExpectedWorkAreas();
+	if (auto* tiling = TilingManager::active()) tiling->workAreaChanged();
 	if (!this->enabled) return;
+	this->restoreLegacyAutoHide();
 
 	this->findBars();
 	if (!this->revealed) this->conceal();

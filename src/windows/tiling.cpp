@@ -111,6 +111,7 @@ bool framelessCover(HWND hwnd) {
 }
 
 constexpr int SYNC_DELAY_MS = 30;
+constexpr int COVER_FADE_SETTLE_MS = 12;
 constexpr int FLOATING_TOLERANCE = 5;
 constexpr int NOTICE_MINIMUM = 40;
 constexpr int NOTICE_SETTLE_MS = 150;
@@ -435,7 +436,6 @@ constexpr const wchar_t* FLOAT_SIZE_PROP = L"qs.floatsize2";
 constexpr const wchar_t* TOPMOST_PROP = L"qs.topmost";
 constexpr const wchar_t* FLOAT_TOPMOST_PROP = L"qs.floatTopmost";
 constexpr const wchar_t* NO_MINIMUM_PROP = L"qs.nomin";
-
 HWND lowestTopPanel() {
 	const auto panels = WinPanelWindow::aboveWindowHandles();
 	HWND lowest = nullptr;
@@ -483,8 +483,11 @@ QSize floatSizeOf(HWND hwnd) {
 }
 
 bool dwmClipsOversizedTiles() {
-	static const auto flag = QDir(QString::fromLocal8Bit(qgetenv("LOCALAPPDATA"))).filePath(QStringLiteral("Riceport/dwm-clip-test"));
-	return QFileInfo::exists(flag);
+	auto* event = OpenEventW(SYNCHRONIZE, FALSE, L"Local\\RiceportNativeDwmClip");
+	if (event == nullptr) return false;
+	const auto ready = WaitForSingleObject(event, 0) == WAIT_OBJECT_0;
+	CloseHandle(event);
+	return ready;
 }
 
 constexpr const wchar_t* CLIPPED_PROP = L"qs.clipped";
@@ -556,6 +559,33 @@ TilingManager::TilingManager() {
 	this->syncTimer.setSingleShot(true);
 	this->syncTimer.setInterval(SYNC_DELAY_MS);
 	QObject::connect(&this->syncTimer, &QTimer::timeout, this, &TilingManager::sync);
+	this->coverFadeTimer.setSingleShot(true);
+	this->coverFadeTimer.setInterval(COVER_FADE_SETTLE_MS);
+	this->nativeClipTimer.setInterval(5000);
+	QObject::connect(&this->nativeClipTimer, &QTimer::timeout, this, [this]() {
+		if (!this->mEnabled) return;
+		const auto ready = dwmClipsOversizedTiles();
+		if (ready != this->nativeClipWasReady) {
+			this->nativeClipWasReady = ready;
+			this->markAll();
+		}
+		const auto now = GetTickCount64();
+		if (!ready && (this->nativeClipLastRequested == 0 || now - this->nativeClipLastRequested >= 30000)) {
+			this->nativeClipLastRequested = now;
+			elevated::controlDwmClip(true);
+		}
+	});
+	QObject::connect(&this->coverFadeTimer, &QTimer::timeout, this, [this]() {
+		if (!this->mEnabled) return;
+		HWND notifyWindow = nullptr;
+		for (auto& [key, layout]: this->layouts) {
+			if (!this->layoutAlive(layout.get())) continue;
+			if (auto* changed = this->refreshCoverFades(layout.get()); notifyWindow == nullptr)
+				notifyWindow = changed;
+		}
+		if (notifyWindow != nullptr)
+			NotifyWinEvent(EVENT_OBJECT_VALUECHANGE, notifyWindow, OBJID_WINDOW, CHILDID_SELF);
+	});
 	this->restackTimer.setSingleShot(true);
 	this->restackTimer.setInterval(0);
 	QObject::connect(&this->restackTimer, &QTimer::timeout, this, &TilingManager::restack);
@@ -579,6 +609,8 @@ TilingManager::TilingManager() {
 
 	if (auto* app = QCoreApplication::instance()) {
 		QObject::connect(app, &QCoreApplication::aboutToQuit, this, [this]() {
+			this->nativeClipTimer.stop();
+			elevated::controlDwmClip(false);
 			setParkNewWindows(false);
 			this->unparkAll();
 			releaseEarlyParks();
@@ -598,9 +630,19 @@ void TilingManager::setEnabled(bool enabled) {
 			this->mEnabled = false;
 			return;
 		}
+		this->nativeClipWasReady = dwmClipsOversizedTiles();
+		this->nativeClipLastRequested = GetTickCount64();
+		this->nativeClipTimer.start();
+		QTimer::singleShot(0, this, [this]() {
+			if (this->mEnabled) elevated::controlDwmClip(true);
+		});
 		if (this->mSuppressWindowShadows) setWindowShadowsSuppressed(true);
 	} else {
 		this->stop();
+		this->nativeClipTimer.stop();
+		this->nativeClipWasReady = false;
+		this->nativeClipLastRequested = 0;
+		elevated::controlDwmClip(false);
 		setWindowShadowsSuppressed(false);
 	}
 	focus_on_activate::setEnabled(enabled);
@@ -684,7 +726,10 @@ void TilingManager::placeMoving(Managed& m, const Layout* layout, const QRect& t
 }
 
 bool TilingManager::canAnimate(const Managed& m, const Layout* layout, const QRect& tile) const {
-	if (!DwindleScene::enabled() || !m.fullscreenToggled) return false;
+	// This native fallback is only for a transition already reserved by DComp.
+	// Otherwise Windhawk owns the move, including a failed/unavailable DComp route.
+	if (!DwindleScene::enabled() || !m.fullscreenToggled
+	    || !this->dwindleRouteMonitors.contains(monitorForScreen(layout->screen))) return false;
 	if (m.dropped) return this->mAnimateMoves && !m.offscreen && IsWindowVisible(m.window->hwnd()) && !IsIconic(m.window->hwnd());
 	if (!this->mAnimateMoves || m.target.isNull() || tile == m.target) return false;
 	if ((m.verifying && !this->barMoving && !m.fullscreenToggled) || m.offscreen || m.tinyCornersApplied || m.window == this->dragging) return false;
@@ -1141,6 +1186,7 @@ bool TilingManager::start() {
 		QTimer::singleShot(0, this, &DwindleScene::warmUp);
 		DwindleScene::onOcclusion([this](HWND hwnd) { return this->stageOccluding(hwnd); });
 		DwindleScene::onRelease([this](const QList<HWND>& windows) { this->releaseStaged(windows); });
+		DwindleScene::onHidden([this](HMONITOR monitor) { this->clearDwindleRoute(monitor); });
 	}
 
 	this->tracker = WindowTracker::instance();
@@ -1206,6 +1252,7 @@ bool TilingManager::start() {
 		DwindleScene::dismissAll();
 		this->updateEarlyParking();
 		this->markCovering();
+		this->markAll();
 	}));
 
 	if (auto* app = qobject_cast<QGuiApplication*>(QGuiApplication::instance())) {
@@ -1248,6 +1295,8 @@ void TilingManager::stop() {
 	this->closeCacheTimer.stop();
 	DwindleScene::clearCloseCache();
 	DwindleScene::dismissAll();
+	const auto routes = this->dwindleRouteMonitors;
+	for (auto monitor: routes) this->clearDwindleRoute(monitor);
 	for (const auto& connection: this->connections) QObject::disconnect(connection);
 	this->connections.clear();
 
@@ -1259,6 +1308,8 @@ void TilingManager::stop() {
 	QList<TrackedWindow*> tiled;
 	for (auto& [window, m]: this->managed) {
 		lowerFloat(window->hwnd());
+		if (elevated::removeProp(window->hwnd(), L"qs.coverfade"))
+			NotifyWinEvent(EVENT_OBJECT_VALUECHANGE, window->hwnd(), OBJID_WINDOW, CHILDID_SELF);
 		if (m.fullscreen()) {
 			this->leaveFullscreen(m);
 			setFullscreenLook(window->hwnd(), false);
@@ -1286,6 +1337,7 @@ void TilingManager::stop() {
 	this->dragging = nullptr;
 	this->edgeDragState = EdgeDrag();
 	this->syncTimer.stop();
+	this->coverFadeTimer.stop();
 	this->restackTimer.stop();
 	this->verifyTimer.stop();
 	this->deadlineTimer.stop();
@@ -1358,8 +1410,14 @@ void TilingManager::unmanage(TrackedWindow* window) {
 	auto wasFullscreen = iter->second.fullscreen() || window->fullscreen();
 	auto* from = iter->second.layout;
 	const auto hwnd = window->hwnd();
+	if (elevated::removeProp(hwnd, L"qs.coverfade"))
+		NotifyWinEvent(EVENT_OBJECT_VALUECHANGE, hwnd, OBJID_WINDOW, CHILDID_SELF);
+	if (elevated::removeProp(hwnd, L"qs.sceneowner"))
+		NotifyWinEvent(EVENT_OBJECT_VALUECHANGE, hwnd, OBJID_WINDOW, CHILDID_SELF);
+	for (auto& windows: this->dwindleOwnedWindows) windows.remove(hwnd);
 	auto closing = false;
 	if (DwindleScene::enabled() && this->mAnimateMoves && from != nullptr
+	    && this->dwindleRouteMonitors.contains(monitorForScreen(from->screen))
 	    && this->layoutAlive(from)
 	    && !iter->second.fullscreen() && !iter->second.offscreen && !window->minimized()
 	    && this->sceneShows(from, this->desktops->shownIndex())
@@ -1979,6 +2037,7 @@ void TilingManager::prepareClose(TrackedWindow* window) {
 	}
 	auto* layout = m.layout;
 	if (layout == nullptr || !this->layoutAlive(layout)
+	    || !this->dwindleRouteMonitors.contains(monitorForScreen(layout->screen))
 	    || !this->sceneShows(layout, this->desktops->currentIndex())
 	    || this->stateOf(m) != State::Tiled || m.fullscreen() || m.offscreen
 	    || m.target.isEmpty() || this->moving.contains(window))
@@ -2054,6 +2113,99 @@ void TilingManager::dropEmptyLayouts() {
 			++iter;
 		}
 	}
+}
+
+HWND TilingManager::refreshCoverFades(Layout* layout) {
+	if (layout == nullptr) return nullptr;
+	HWND notifyWindow = nullptr;
+	Managed* cover = nullptr;
+	for (auto& [window, m]: this->managed) {
+		if (window->minimized() || (m.layout != layout && (m.layout != nullptr || this->floatHome(m, false) != layout)))
+			continue;
+		if (m.fullscreen()) {
+			cover = &m;
+			break;
+		}
+		if ((m.focusMaximized() || m.maximizedTile) && cover == nullptr) cover = &m;
+	}
+	const auto fading = cover != nullptr && this->mAnimateMoves
+	                 && !this->dwindleRouteMonitors.contains(monitorForScreen(layout->screen))
+	                 && this->sceneShows(layout, this->desktops->currentIndex());
+	for (auto& [window, m]: this->managed) {
+		if (m.layout != layout && (m.layout != nullptr || this->floatHome(m, false) != layout)) continue;
+		const auto hidden = fading && &m != cover && !window->minimized() && !m.offscreen
+		                 && !m.stuck() && (this->stateOf(m) == State::Tiled || this->floats(m));
+		const auto previous = GetPropW(window->hwnd(), L"qs.coverfade");
+		if (!hidden && previous == nullptr) continue;
+		const auto target = reinterpret_cast<HANDLE>(static_cast<INT_PTR>(hidden ? 1 : 2));
+		if (previous != target
+		    && elevated::setProp(window->hwnd(), L"qs.coverfade", target)
+		    && notifyWindow == nullptr)
+			notifyWindow = window->hwnd();
+	}
+	return notifyWindow;
+}
+
+bool TilingManager::markDwindleOwners(Layout* layout) {
+	if (layout == nullptr) return false;
+	const auto monitor = monitorForScreen(layout->screen);
+	if (monitor == nullptr) return false;
+	QSet<HWND> participants;
+	for (auto id: layout->tree->ids()) {
+		if (auto* window = this->windowOf(id); window != nullptr && IsWindow(window->hwnd()))
+			participants.insert(window->hwnd());
+	}
+	for (auto* m: this->sceneFloats(layout)) {
+		if (IsWindow(m->window->hwnd())) participants.insert(m->window->hwnd());
+	}
+	auto& owned = this->dwindleOwnedWindows[monitor];
+	QSet<HWND> added;
+	for (auto hwnd: participants) {
+		if (owned.contains(hwnd)) continue;
+		if (!elevated::setProp(hwnd, L"qs.sceneowner", reinterpret_cast<HANDLE>(1))) {
+			for (auto rollback: added) {
+				elevated::removeProp(rollback, L"qs.sceneowner");
+				owned.remove(rollback);
+			}
+			qCWarning(logTiling) << "Cannot reserve Dwindle scene window" << hwnd;
+			return false;
+		}
+		owned.insert(hwnd);
+		added.insert(hwnd);
+	}
+	if (!added.isEmpty()) {
+		qCDebug(logTiling) << "Dwindle route owns" << owned.size() << "windows on" << monitor;
+		NotifyWinEvent(EVENT_OBJECT_VALUECHANGE, *added.begin(), OBJID_WINDOW, CHILDID_SELF);
+	}
+	return true;
+}
+
+bool TilingManager::beginDwindleRoute(Layout* layout) {
+	if (!DwindleScene::enabled() || !this->mAnimateMoves || layout == nullptr
+	    || layout->tree->kind() != tiling::Kind::Dwindle
+	    || !this->sceneShows(layout, this->desktops->currentIndex())) return false;
+	const auto monitor = monitorForScreen(layout->screen);
+	if (!this->markDwindleOwners(layout)) return false;
+	this->dwindleRouteMonitors.insert(monitor);
+	return true;
+}
+
+void TilingManager::clearDwindleRoute(HMONITOR monitor) {
+	this->dwindleRouteMonitors.remove(monitor);
+	const auto owned = this->dwindleOwnedWindows.take(monitor);
+	HWND notifyWindow = nullptr;
+	for (auto hwnd: owned) {
+		if (IsWindow(hwnd)) {
+			elevated::removeProp(hwnd, L"qs.sceneowner");
+			if (notifyWindow == nullptr) notifyWindow = hwnd;
+		}
+	}
+	if (!owned.isEmpty()) {
+		qCDebug(logTiling) << "Dwindle route returned" << owned.size() << "windows to DWM";
+		if (notifyWindow != nullptr)
+			NotifyWinEvent(EVENT_OBJECT_VALUECHANGE, notifyWindow, OBJID_WINDOW, CHILDID_SELF);
+	}
+	if (this->mEnabled && !this->coverFadeTimer.isActive()) this->coverFadeTimer.start();
 }
 
 void TilingManager::apply(Layout* layout) {
@@ -2161,6 +2313,7 @@ void TilingManager::apply(Layout* layout) {
 		if (m.maximizePending && !this->moving.contains(window)) this->finishMaximize(m);
 	}
 	this->applyFloats(layout, presenting);
+	if (!this->coverFadeTimer.isActive()) this->coverFadeTimer.start();
 }
 
 void TilingManager::openStartupLayouts() {
@@ -2290,6 +2443,7 @@ bool TilingManager::openFloat(Managed& m) {
 		return false;
 	auto* home = this->floatHome(m, true);
 	if (home == nullptr
+	    || !this->dwindleRouteMonitors.contains(monitorForScreen(home->screen))
 	    || !this->sceneShows(home, this->desktops->currentIndex()))
 		return false;
 	const auto reshown = takeReshown(hwnd);
@@ -2358,6 +2512,7 @@ bool TilingManager::closeFloat(Managed& m) {
 	               ? this->layoutAt(SPECIAL_DESKTOP, screen, true)
 	               : this->layoutAt(this->desktops->desktops().at(this->desktops->currentIndex()).id, screen, true);
 	if (home == nullptr
+	    || !this->dwindleRouteMonitors.contains(monitorForScreen(home->screen))
 	    || !this->sceneShows(home, this->desktops->currentIndex()))
 		return false;
 	auto* monitor = monitorForScreen(screen);
@@ -2656,6 +2811,7 @@ void TilingManager::coverNewWindow(HWND hwnd) {
 	if (current < 0 || current >= this->desktops->count()) return;
 	auto* pad = Scratchpad::instance();
 	auto* monitor = pad->shown() ? pad->monitor() : MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+	if (!this->dwindleRouteMonitors.contains(monitor)) return;
 	auto* screen = screenForMonitor(monitor);
 	if (screen == nullptr) return;
 	auto* layout = pad->shown() ? this->layoutAt(SPECIAL_DESKTOP, screen, false)
@@ -4784,6 +4940,7 @@ bool TilingManager::toggleMaximize(TrackedWindow* window) {
 	if (m.fullscreen() && m.layout != nullptr && !window->minimized()
 	    && this->stateOf(m) == State::Tiled && !m.stuck()
 	    && this->mAnimateMoves && this->sceneShows(m.layout, this->desktops->currentIndex())) {
+		this->beginDwindleRoute(m.layout);
 		m.fullscreenWasMaximized = false;
 		this->leaveFullscreen(m);
 		m.maximizedTile = false;
@@ -4800,6 +4957,7 @@ bool TilingManager::toggleMaximize(TrackedWindow* window) {
 	    || this->stateOf(m) != State::Tiled)
 		return false;
 	if (this->mAnimateMoves && this->sceneShows(m.layout, this->desktops->currentIndex())) {
+		this->beginDwindleRoute(m.layout);
 		if (!m.focusMaximized()) this->yieldFullscreenTo(m);
 		this->clearMaximized(m.layout, window, false);
 		m.mode = nextMode(m.mode, TileModeEvent::ToggleMaximize);
@@ -4900,6 +5058,7 @@ bool TilingManager::toggleFullscreen(TrackedWindow* window, bool follow) {
 		auto* monitor = special ? scratchpad->monitor() : monitorForScreen(window->screen());
 		auto rects = monitorRects(monitor);
 		if (!rects.valid) return false;
+		this->beginDwindleRoute(floating ? this->floatHome(m, true) : m.layout);
 		auto wasMaximized = IsZoomed(hwnd) != FALSE;
 		if (wasMaximized) elevated::showWindow(hwnd, SW_RESTORE);
 		RECT raw {};
@@ -4937,6 +5096,7 @@ bool TilingManager::toggleFullscreen(TrackedWindow* window, bool follow) {
 		window->activate(follow);
 		rememberFullscreen(window, true);
 	} else {
+		this->beginDwindleRoute(floating ? this->floatHome(m, true) : m.layout);
 		this->leaveFullscreen(m);
 		rememberFullscreen(window, false);
 	}
@@ -4986,6 +5146,7 @@ void TilingManager::updateFullscreenLook(Managed& m) {
 	const auto floating = this->floats(m);
 	auto* layout = floating ? this->floatHome(m, true) : m.layout;
 	const auto animate = DwindleScene::enabled() && this->mAnimateMoves && layout != nullptr
+	    && this->dwindleRouteMonitors.contains(monitorForScreen(layout->screen))
 	    && layout->tree->kind() == tiling::Kind::Dwindle
 	    && this->sceneShows(layout, this->desktops->currentIndex())
 	    && (floating || this->stateOf(m) == State::Tiled);

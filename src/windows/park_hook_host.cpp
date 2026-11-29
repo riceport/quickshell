@@ -2,12 +2,15 @@
 
 #include <algorithm>
 #include <atomic>
+#include <utility>
 #include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include <psapi.h>
+#include <qcoreapplication.h>
+#include <qcryptographichash.h>
 #include <qdatetime.h>
 #include <qdir.h>
 #include <qfile.h>
@@ -30,13 +33,16 @@ constexpr int GAME_BAR_READ_MS = 60000;
 
 using SetEnabled = void (*)(BOOL, DWORD);
 using SetExcluded = void (*)(const wchar_t* const*, int);
+using Shutdown = void (*)();
 
 std::atomic<SetEnabled> gSetEnabled = nullptr;   // NOLINT
 std::atomic<SetExcluded> gSetExcluded = nullptr; // NOLINT
+std::atomic<bool> gStopping = false;              // NOLINT
 std::atomic<DWORD> gThreadId = 0;                // NOLINT
 std::atomic<bool> gWanted = false;               // NOLINT
 std::atomic<bool> gParking = false;              // NOLINT
 std::once_flag gThreadOnce;                      // NOLINT
+std::thread gHookThread;                          // NOLINT
 
 QString dllCopy() {
 	wchar_t exe[MAX_PATH] {};
@@ -45,7 +51,9 @@ QString dllCopy() {
 	const auto source = dir + QStringLiteral("/qs-window-park.dll");
 	const QFileInfo info(source);
 	if (!info.exists()) return {};
-	const auto stamp = QString::number(info.lastModified().toMSecsSinceEpoch(), 16);
+	QFile image(source);
+	if (!image.open(QIODevice::ReadOnly)) return {};
+	const auto stamp = QString::fromLatin1(QCryptographicHash::hash(image.readAll(), QCryptographicHash::Sha256).toHex().left(16));
 	QDir folder(dir + QStringLiteral("/park"));
 	if (!folder.exists() && !folder.mkpath(QStringLiteral("."))) return {};
 	const auto name = QStringLiteral("qs-window-park-%1.dll").arg(stamp);
@@ -60,6 +68,7 @@ QString dllCopy() {
 void hookThread() {
 	MSG msg {};
 	PeekMessageW(&msg, nullptr, WM_USER, WM_USER, PM_NOREMOVE);
+	gThreadId.store(GetCurrentThreadId());
 
 	const auto path = dllCopy();
 	auto* module = path.isEmpty() ? nullptr : LoadLibraryW(reinterpret_cast<LPCWSTR>(path.utf16()));
@@ -70,8 +79,12 @@ void hookThread() {
 	auto exclude = module == nullptr
 	                 ? nullptr
 	                 : reinterpret_cast<SetExcluded>(GetProcAddress(module, "qsParkSetExcluded")); // NOLINT
+	auto shutdown = module == nullptr
+	                    ? nullptr
+	                    : reinterpret_cast<Shutdown>(GetProcAddress(module, "qsParkShutdown")); // NOLINT
 	if (proc == nullptr || set == nullptr || exclude == nullptr) {
 		qCWarning(logParkHook) << "The window park hook DLL is missing; new windows are parked from the shell only.";
+		if (module != nullptr) FreeLibrary(module);
 		return;
 	}
 	set(gParking.load() ? TRUE : FALSE, GetCurrentProcessId());
@@ -84,20 +97,28 @@ void hookThread() {
 	auto apply = [&]() {
 		const auto wanted = gWanted.load();
 		if (wanted && hook == nullptr) {
+			set(gParking.load() ? TRUE : FALSE, GetCurrentProcessId());
 			hook = SetWindowsHookExW(WH_CALLWNDPROC, proc, module, 0);
 			qCDebug(logParkHook) << "Window park hook" << (hook != nullptr ? "installed" : "failed");
 		} else if (!wanted && hook != nullptr) {
+			if (shutdown != nullptr) shutdown();
 			UnhookWindowsHookEx(hook);
 			hook = nullptr;
 			qCDebug(logParkHook) << "Window park hook removed";
 		}
 	};
 	apply();
+	if (gStopping.load()) PostQuitMessage(0);
 	while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
 		if (msg.hwnd == nullptr && msg.message == MSG_APPLY) apply();
 		else DispatchMessageW(&msg);
 	}
+	if (shutdown != nullptr) shutdown();
+	else set(FALSE, 0);
 	if (hook != nullptr) UnhookWindowsHookEx(hook);
+	gSetEnabled.store(nullptr);
+	gSetExcluded.store(nullptr);
+	FreeLibrary(module);
 }
 
 } // namespace
@@ -108,6 +129,7 @@ ParkHook* ParkHook::instance() {
 }
 
 ParkHook::ParkHook(QObject* parent): QObject(parent) {
+	QObject::connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this, &ParkHook::shutdown);
 	this->gameTimer.setInterval(GAME_SCAN_MS);
 	QObject::connect(&this->gameTimer, &QTimer::timeout, this, &ParkHook::scanGames);
 	this->gameBarTimer.setInterval(GAME_BAR_READ_MS);
@@ -136,6 +158,20 @@ void ParkHook::setExcluded(const QStringList& excluded) {
 void ParkHook::setParking(bool parking) {
 	gParking.store(parking);
 	if (auto set = gSetEnabled.load()) set(parking ? TRUE : FALSE, GetCurrentProcessId());
+}
+
+void ParkHook::shutdown() {
+	if (gStopping.exchange(true)) return;
+	this->gameTimer.stop();
+	this->gameBarTimer.stop();
+	gWanted.store(false);
+	gParking.store(false);
+	if (auto set = gSetEnabled.load()) set(FALSE, 0);
+	if (!gHookThread.joinable()) return;
+	// The queue exists by the time the worker publishes its thread ID.
+	while (gThreadId.load() == 0) Sleep(1);
+	PostThreadMessageW(gThreadId.load(), WM_QUIT, 0, 0);
+	gHookThread.join();
 }
 
 void ParkHook::pushExcluded() {
@@ -230,8 +266,8 @@ void ParkHook::apply() {
 	const auto wanted = this->allowed && !this->gameRunning;
 	gWanted.store(wanted);
 	this->installed = wanted;
-	if (wanted) {
-		std::call_once(gThreadOnce, []() { std::thread(&hookThread).detach(); });
+	if (wanted && !gStopping.load()) {
+		std::call_once(gThreadOnce, []() { gHookThread = std::thread(&hookThread); });
 	}
 	if (auto thread = gThreadId.load()) PostThreadMessageW(thread, MSG_APPLY, 0, 0);
 	this->pushExcluded();

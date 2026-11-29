@@ -41,10 +41,12 @@ public:
 	static void cover(HMONITOR monitor, const QRect& work, const QList<DwindleTile>& tiles);
 	static void dismiss(HMONITOR monitor);
 	static bool presenting(HMONITOR monitor);
+	static bool active(HMONITOR monitor);
 	static std::optional<HWND> windowAt(POINT point, HWND nativeHit);
 	static QRect frameForDrag(HWND window);
 	static void onOcclusion(std::function<bool(HWND)> stage);
 	static void onRelease(std::function<void(const QList<HWND>&)> release);
+	static void onHidden(std::function<void(HMONITOR)> hidden);
 	static void setDuringDrag(bool during);
 	static void dismissAll();
 	static void dismissFor(HWND window);

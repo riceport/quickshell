@@ -684,7 +684,7 @@ void TilingManager::placeMoving(Managed& m, const Layout* layout, const QRect& t
 }
 
 bool TilingManager::canAnimate(const Managed& m, const Layout* layout, const QRect& tile) const {
-	if (!m.fullscreenToggled) return false;
+	if (!DwindleScene::enabled() || !m.fullscreenToggled) return false;
 	if (m.dropped) return this->mAnimateMoves && !m.offscreen && IsWindowVisible(m.window->hwnd()) && !IsIconic(m.window->hwnd());
 	if (!this->mAnimateMoves || m.target.isNull() || tile == m.target) return false;
 	if ((m.verifying && !this->barMoving && !m.fullscreenToggled) || m.offscreen || m.tinyCornersApplied || m.window == this->dragging) return false;
@@ -3826,6 +3826,7 @@ void TilingManager::tuckUnderNeighbours(const Managed& m, const QRect& frame) {
 void TilingManager::tuckClippedTiles() {
 	for (const auto& [window, m]: this->managed) {
 		if (m.layout == nullptr || m.accepted.isNull() || this->stateOf(m) != State::Tiled) continue;
+		if (m.focusMaximized() || m.fullscreen()) continue;
 		if (GetPropW(window->hwnd(), CLIPPED_PROP) == nullptr) continue;
 		this->tuckUnderNeighbours(m, m.accepted);
 	}
@@ -4721,7 +4722,7 @@ bool TilingManager::toggleMaximize(TrackedWindow* window) {
 	auto& m = iter->second;
 	if (this->floats(m)) return this->toggleFloatMaximize(m);
 	if (m.fullscreen() && m.layout != nullptr && !window->minimized()
-	    && this->stateOf(m) == State::Tiled && !m.stuck() && DwindleScene::enabled()
+	    && this->stateOf(m) == State::Tiled && !m.stuck()
 	    && this->mAnimateMoves && this->sceneShows(m.layout, this->desktops->currentIndex())) {
 		m.fullscreenWasMaximized = false;
 		this->leaveFullscreen(m);
@@ -4738,8 +4739,7 @@ bool TilingManager::toggleMaximize(TrackedWindow* window) {
 	if (m.layout == nullptr || m.fullscreen() || m.stuck() || window->minimized()
 	    || this->stateOf(m) != State::Tiled)
 		return false;
-	if (DwindleScene::enabled()
-	    && this->mAnimateMoves && this->sceneShows(m.layout, this->desktops->currentIndex())) {
+	if (this->mAnimateMoves && this->sceneShows(m.layout, this->desktops->currentIndex())) {
 		if (!m.focusMaximized()) this->yieldFullscreenTo(m);
 		this->clearMaximized(m.layout, window, false);
 		m.mode = nextMode(m.mode, TileModeEvent::ToggleMaximize);

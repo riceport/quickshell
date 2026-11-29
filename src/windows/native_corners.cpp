@@ -2,7 +2,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <vector>
 
 #include <qguiapplication.h>
 #include <qlogging.h>
@@ -20,7 +19,6 @@ Q_LOGGING_CATEGORY(logCorners, "quickshell.windows.corners", QtWarningMsg);
 constexpr auto* CORNER_CLASS = L"QuickshellScreenCorner";
 constexpr auto* CORNER_PROP = L"QuickshellScreenCornerIndex";
 constexpr int TOPMOST_MS = 2000;
-std::vector<NativeScreenCorners*> gInstances; // NOLINT
 
 bool cornerIsRight(int corner) { return corner == 1 || corner == 3; }
 bool cornerIsBottom(int corner) { return corner >= 2; }
@@ -28,7 +26,6 @@ bool cornerIsBottom(int corner) { return corner >= 2; }
 }
 
 NativeScreenCorners::NativeScreenCorners(QObject* parent): QObject(parent) {
-	gInstances.push_back(this);
 	this->rebuildTimer.setSingleShot(true);
 	this->rebuildTimer.setInterval(0);
 	QObject::connect(&this->rebuildTimer, &QTimer::timeout, this, &NativeScreenCorners::rebuild);
@@ -50,20 +47,7 @@ NativeScreenCorners::NativeScreenCorners(QObject* parent): QObject(parent) {
 	});
 }
 
-NativeScreenCorners::~NativeScreenCorners() {
-	std::erase(gInstances, this);
-	this->destroyWindows();
-}
-
-void NativeScreenCorners::restackAll() {
-	constexpr UINT flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
-	for (auto* instance: gInstances) {
-		for (const auto& corner: instance->corners) {
-			if (corner.hwnd != nullptr && IsWindowVisible(corner.hwnd))
-				SetWindowPos(corner.hwnd, HWND_TOPMOST, 0, 0, 0, 0, flags);
-		}
-	}
-}
+NativeScreenCorners::~NativeScreenCorners() { this->destroyWindows(); }
 
 #define CORNER_SETTER(name, member, type)                                                          \
 	void NativeScreenCorners::name(type value) {                                                     \

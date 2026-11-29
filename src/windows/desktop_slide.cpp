@@ -1114,7 +1114,6 @@ void DesktopSlide::placeUnderPanels() {
 		);
 		qCInfo(logSlide) << "A window was over the cover; put the cover over everything";
 	}
-	WinPanelWindow::restackScreenDecorations();
 }
 
 void DesktopSlide::prepareBackdrop() {
@@ -1211,7 +1210,6 @@ void DesktopSlide::finish() {
 	this->overlay = nullptr;
 	WinPanelWindow::setCoverActive(false);
 	WinPanelWindow::restack(this->raised);
-	WinPanelWindow::restackScreenDecorations();
 	this->raised.clear();
 	if (this->liveWarmPending) this->liveWarmTimer.start(0);
 }

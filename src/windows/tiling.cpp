@@ -1564,7 +1564,7 @@ void TilingManager::schedule() {
 
 void TilingManager::updateEarlyParking() {
 	setParkNewWindows(
-	    DwindleScene::enabled() && this->mEnabled && this->mAnimateMoves && startup::settled()
+	    this->mEnabled && this->mAnimateMoves && startup::settled()
 	    && this->desktops != nullptr && this->desktops->shownIndex() == this->desktops->currentIndex()
 	);
 }

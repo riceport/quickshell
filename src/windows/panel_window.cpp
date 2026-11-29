@@ -1,3 +1,4 @@
+#include "native_corners.hpp"
 #include "panel_window.hpp"
 #include <algorithm>
 #include <cmath>
@@ -312,11 +313,17 @@ public:
 
 		QList<HWND> ownAbove;
 		auto inPlace = false;
-		if (insertAfter == HWND_TOPMOST) inPlace = onTopOfOthers(hwnd, ownAbove);
-		else if (insertAfter == HWND_BOTTOM) inPlace = onlyBelow(hwnd, &isOwnProcessWindow);
+		const auto top = insertAfter == HWND_TOPMOST;
+		if (top) {
+			insertAfter = NativeScreenCorners::stackingAnchor();
+			inPlace = onTopOfOthers(hwnd, ownAbove)
+			    && (insertAfter == HWND_TOPMOST || ownAbove.contains(insertAfter));
+		} else if (insertAfter == HWND_BOTTOM) {
+			inPlace = onlyBelow(hwnd, &isOwnProcessWindow);
+		}
 
 		QList<HWND> overlays;
-		if (raiseOverlays && insertAfter == HWND_TOPMOST) {
+		if (raiseOverlays && top) {
 			for (auto* panel: this->mPanels | std::views::reverse) {
 				if (panel->bLayer != PanelLayer::Overlay) continue;
 				auto* overlay = panel->hwnd();
@@ -332,7 +339,7 @@ public:
 		}
 
 		auto* batch = BeginDeferWindowPos(static_cast<int>(overlays.length()) + 1);
-		auto* previous = HWND_TOPMOST;
+		auto* previous = insertAfter;
 
 		for (auto* overlay: overlays) {
 			if (batch != nullptr) batch = DeferWindowPos(batch, overlay, previous, 0, 0, 0, 0, flags);
@@ -346,7 +353,7 @@ public:
 		if (batch != nullptr && EndDeferWindowPos(batch)) return;
 
 		if (!inPlace) SetWindowPos(hwnd, insertAfter, 0, 0, 0, 0, flags);
-		for (auto* overlay: overlays) SetWindowPos(overlay, HWND_TOPMOST, 0, 0, 0, 0, flags);
+		for (auto* overlay: overlays) SetWindowPos(overlay, insertAfter, 0, 0, 0, 0, flags);
 	}
 
 	void lowerBackgrounds() {

@@ -24,6 +24,7 @@
 #include "dim_plan.hpp"
 #include "dwindle_scene.hpp"
 #include "inactive_dim.hpp"
+#include "native_corners.hpp"
 #include "panel_window.hpp"
 #include "scratchpad.hpp"
 #include "tiling.hpp"
@@ -1063,26 +1064,8 @@ void DesktopSlide::placeUnderPanels() {
 		if (hwnd == this->overlay || !topmost(hwnd)) continue;
 		if ((ownWindow(hwnd) && !ownAppWindow(hwnd)) || this->pinned.contains(hwnd)) lowest = hwnd;
 	}
-	SetWindowPos(
-	    this->overlay,
-	    HWND_TOPMOST,
-	    0,
-	    0,
-	    0,
-	    0,
-	    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER
-	);
-	if (lowest != nullptr) {
-		SetWindowPos(
-		    this->overlay,
-		    lowest,
-		    0,
-		    0,
-		    0,
-		    0,
-		    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER
-		);
-	}
+	constexpr UINT flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
+	SetWindowPos(this->overlay, lowest == nullptr ? HWND_TOPMOST : lowest, 0, 0, 0, 0, flags);
 
 	wchar_t lowestClass[64] {};
 	if (lowest != nullptr) GetClassNameW(lowest, lowestClass, 64);
@@ -1103,16 +1086,8 @@ void DesktopSlide::placeUnderPanels() {
 	qCDebug(logSlide) << "Cover placed under" << lowest << QString::fromWCharArray(lowestClass) << "topmost"
 	                  << topmost(this->overlay) << "plain window over it" << over;
 	if (over != nullptr) {
-		SetWindowPos(
-		    this->overlay,
-		    HWND_TOPMOST,
-		    0,
-		    0,
-		    0,
-		    0,
-		    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER
-		);
-		qCInfo(logSlide) << "A window was over the cover; put the cover over everything";
+		SetWindowPos(this->overlay, NativeScreenCorners::stackingAnchor(), 0, 0, 0, 0, flags);
+		qCInfo(logSlide) << "A window was over the cover; raised the cover";
 	}
 }
 

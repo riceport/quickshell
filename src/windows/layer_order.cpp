@@ -10,6 +10,7 @@
 #include <qtypes.h>
 
 #include "layer_plan.hpp"
+#include "native_corners.hpp"
 #include "panel_window.hpp"
 #include "util.hpp"
 
@@ -56,7 +57,7 @@ HWND anchor(const std::function<bool(HWND)>& skip) {
 	for (auto* hwnd = GetTopWindow(nullptr); hwnd != nullptr; hwnd = GetWindow(hwnd, GW_HWNDNEXT)) {
 		if (!topmost(hwnd)) continue;
 		if (skip && skip(hwnd)) continue;
-		if (panels.contains(hwnd) || staysAbove(hwnd)) lowest = hwnd;
+		if (panels.contains(hwnd) || NativeScreenCorners::isCornerWindow(hwnd) || staysAbove(hwnd)) lowest = hwnd;
 	}
 	return lowest;
 }

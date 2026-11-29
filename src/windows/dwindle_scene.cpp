@@ -27,6 +27,7 @@
 #include "dwindle_scene_geometry.hpp"
 #include "inactive_dim.hpp"
 #include "layer_order.hpp"
+#include "native_corners.hpp"
 #include "panel_window.hpp"
 #include "scratchpad.hpp"
 #include "tiling.hpp"
@@ -1774,7 +1775,9 @@ bool Scene::raise() {
 	for (auto* hwnd = GetTopWindow(nullptr); hwnd != nullptr; hwnd = GetWindow(hwnd, GW_HWNDNEXT)) {
 		if ((GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) == 0) continue;
 		if (this->tiles.contains(hwnd)) underTile = true;
-		if (panels.contains(hwnd) || (!underTile && this->staysAbove(hwnd))) above = hwnd;
+		if (panels.contains(hwnd) || NativeScreenCorners::isCornerWindow(hwnd)
+		    || (!underTile && this->staysAbove(hwnd)))
+			above = hwnd;
 	}
 	auto shown = elevated::setWindowPos(this->host, above, 0, 0, 0, 0,
 	                          SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW) != FALSE;

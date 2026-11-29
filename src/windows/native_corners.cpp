@@ -33,7 +33,7 @@ NativeScreenCorners::NativeScreenCorners(QObject* parent): QObject(parent) {
 	this->topmostTimer.setInterval(TOPMOST_MS);
 	QObject::connect(&this->topmostTimer, &QTimer::timeout, this, [this]() {
 		for (const auto& corner: this->corners) {
-			if (corner.hwnd == nullptr) continue;
+			if (corner.hwnd == nullptr || !IsWindowVisible(corner.hwnd)) continue;
 			SetWindowPos(
 			    corner.hwnd,
 			    HWND_TOPMOST,
@@ -48,6 +48,19 @@ NativeScreenCorners::NativeScreenCorners(QObject* parent): QObject(parent) {
 }
 
 NativeScreenCorners::~NativeScreenCorners() { this->destroyWindows(); }
+
+bool NativeScreenCorners::isCornerWindow(HWND hwnd) {
+	return GetPropW(hwnd, CORNER_PROP) != nullptr && isOwnProcessWindow(hwnd) && IsWindowVisible(hwnd);
+}
+
+HWND NativeScreenCorners::stackingAnchor() {
+	auto anchor = HWND_TOPMOST;
+	for (auto* hwnd = GetTopWindow(nullptr); hwnd != nullptr; hwnd = GetWindow(hwnd, GW_HWNDNEXT)) {
+		if ((GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) == 0) break;
+		if (isCornerWindow(hwnd)) anchor = hwnd;
+	}
+	return anchor;
+}
 
 #define CORNER_SETTER(name, member, type)                                                          \
 	void NativeScreenCorners::name(type value) {                                                     \
@@ -97,8 +110,6 @@ void NativeScreenCorners::destroyWindows() {
 }
 
 void NativeScreenCorners::rebuild() {
-	this->destroyWindows();
-
 	QScreen* screen = nullptr;
 	for (auto* candidate: QGuiApplication::screens()) {
 		if (candidate->name() == this->mScreenName) screen = candidate;
@@ -121,10 +132,11 @@ void NativeScreenCorners::rebuild() {
 			);
 		}
 	}
-	if (screen == nullptr) return;
-
-	auto rects = monitorRects(monitorForScreen(screen));
-	if (!rects.valid) return;
+	const auto rects = screen == nullptr ? MonitorRects() : monitorRects(monitorForScreen(screen));
+	if (!rects.valid) {
+		this->destroyWindows();
+		return;
+	}
 	this->scale = screen->devicePixelRatio();
 
 	static auto registered = false; // NOLINT
@@ -147,8 +159,14 @@ void NativeScreenCorners::rebuild() {
 
 	auto* screenDc = GetDC(nullptr);
 	for (auto index = 0; index < 4; index++) {
+		auto& corner = this->corners.at(index);
 		auto hot = this->isHot(index);
-		if (!drawn && !hot) continue;
+		if (!drawn && !hot) {
+			if (corner.hwnd != nullptr) ShowWindow(corner.hwnd, SW_HIDE);
+			corner.hot = {};
+			corner.tracking = false;
+			continue;
+		}
 
 		auto right = cornerIsRight(index);
 		auto bottom = cornerIsBottom(index);
@@ -159,33 +177,26 @@ void NativeScreenCorners::rebuild() {
 		if (this->mDeadPixel && right) x += 1;
 		if (this->mDeadPixel && bottom) y += 1;
 
-		auto* hwnd = CreateWindowExW(
-		    WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
-		    CORNER_CLASS,
-		    L"",
-		    WS_POPUP,
-		    x,
-		    y,
-		    width,
-		    height,
-		    nullptr,
-		    nullptr,
-		    instance,
-		    nullptr
-		);
+		auto* hwnd = corner.hwnd;
 		if (hwnd == nullptr) {
-			qCWarning(logCorners) << "Couldn't create a corner window:" << GetLastError();
-			continue;
+			hwnd = CreateWindowExW(
+			    WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
+			    CORNER_CLASS, L"", WS_POPUP, x, y, width, height, nullptr, nullptr, instance, nullptr
+			);
+			if (hwnd == nullptr) {
+				qCWarning(logCorners) << "Couldn't create a corner window:" << GetLastError();
+				continue;
+			}
+			corner.hwnd = hwnd;
+			SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
+			SetPropW(hwnd, CORNER_PROP, reinterpret_cast<HANDLE>(static_cast<quintptr>(index + 1)));
+			if (!SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE))
+				qCDebug(logCorners) << "Could not exclude a screen corner from capture:" << GetLastError();
 		}
-		SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
-		SetPropW(hwnd, CORNER_PROP, reinterpret_cast<HANDLE>(static_cast<quintptr>(index + 1)));
 
-		auto& corner = this->corners.at(index);
-		corner.hwnd = hwnd;
-		if (hot) {
-			corner.hot =
-			    QRect(right ? width - hotWidth : 0, bottom ? height - hotHeight : 0, hotWidth, hotHeight);
-		}
+		const auto hotRegion = hot
+		    ? QRect(right ? width - hotWidth : 0, bottom ? height - hotHeight : 0, hotWidth, hotHeight)
+		    : QRect();
 
 		BITMAPINFO info {};
 		info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
@@ -212,7 +223,7 @@ void NativeScreenCorners::rebuild() {
 					alpha = std::clamp(std::hypot(dx, dy) - radius + 0.5, 0.0, 1.0) * color.alphaF();
 				}
 				auto a = static_cast<int>(std::lround(alpha * 255));
-				if (hot && corner.hot.contains(px, py)) a = std::max(a, 1);
+				if (hotRegion.contains(px, py)) a = std::max(a, 1);
 				auto premultiply = [a](int channel) { return channel * a / 255; };
 				pixels[py * width + px] = (static_cast<std::uint32_t>(a) << 24)
 				                        | (static_cast<std::uint32_t>(premultiply(color.red())) << 16)
@@ -227,11 +238,14 @@ void NativeScreenCorners::rebuild() {
 		SIZE size {width, height};
 		POINT origin {0, 0};
 		BLENDFUNCTION blend {AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
-		UpdateLayeredWindow(hwnd, screenDc, &position, &size, memDc, &origin, 0, &blend, ULW_ALPHA);
+		const auto updated = UpdateLayeredWindow(hwnd, screenDc, &position, &size, memDc, &origin, 0, &blend, ULW_ALPHA);
 		SelectObject(memDc, old);
 		DeleteDC(memDc);
 		DeleteObject(bitmap);
 
+		if (!updated) continue;
+		corner.hot = hotRegion;
+		if (IsWindowVisible(hwnd)) continue;
 		ShowWindow(hwnd, SW_SHOWNOACTIVATE);
 		SetWindowPos(
 		    hwnd,
@@ -245,9 +259,10 @@ void NativeScreenCorners::rebuild() {
 	}
 	ReleaseDC(nullptr, screenDc);
 
-	if (std::ranges::any_of(this->corners, [](const Corner& c) { return c.hwnd != nullptr; })) {
+	if (std::ranges::any_of(this->corners, [](const Corner& c) { return c.hwnd != nullptr && IsWindowVisible(c.hwnd); }))
 		this->topmostTimer.start();
-	}
+	else
+		this->topmostTimer.stop();
 }
 
 LRESULT CALLBACK

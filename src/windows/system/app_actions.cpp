@@ -10,6 +10,7 @@
 #include <qloggingcategory.h>
 #include <qmutex.h>
 #include <qobject.h>
+#include <qscopeguard.h>
 #include <qstring.h>
 #include <qstringlist.h>
 #include <quuid.h>
@@ -276,6 +277,55 @@ DWORD shellExecute(const QString& file, const wchar_t* verb, ULONG mask, const Q
 	return ShellExecuteExW(&info) ? ERROR_SUCCESS : GetLastError();
 }
 
+HRESULT packagedAdminAction(const QString& token, bool invoke) {
+	const auto apartment = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+	const auto uninitialize = qScopeGuard([apartment] {
+		if (SUCCEEDED(apartment)) CoUninitialize();
+	});
+	if (FAILED(apartment) && apartment != RPC_E_CHANGED_MODE) return apartment;
+
+	const auto path = (QStringLiteral("shell:AppsFolder\\") + token).toStdWString();
+	ComPtr<IShellItem> item;
+	auto result = SHCreateItemFromParsingName(path.c_str(), nullptr, IID_PPV_ARGS(&item));
+	if (FAILED(result)) return result;
+
+	ComPtr<IContextMenu> menu;
+	result = item->BindToHandler(nullptr, BHID_SFUIObject, IID_PPV_ARGS(&menu));
+	if (FAILED(result)) return result;
+
+	const auto popup = CreatePopupMenu();
+	if (popup == nullptr) return HRESULT_FROM_WIN32(GetLastError());
+	const auto destroyPopup = qScopeGuard([popup] { DestroyMenu(popup); });
+
+	constexpr UINT firstId = 1;
+	result = menu->QueryContextMenu(popup, 0, firstId, 0x7fff, CMF_NORMAL);
+	if (FAILED(result)) return result;
+
+	for (UINT offset = 0, count = static_cast<UINT>(HRESULT_CODE(result)); offset < count; ++offset) {
+		const auto state = GetMenuState(popup, firstId + offset, MF_BYCOMMAND);
+		if (state == static_cast<UINT>(-1) || (state & (MF_DISABLED | MF_GRAYED))) continue;
+
+		wchar_t verb[64] {};
+		if (FAILED(menu->GetCommandString(
+		        offset, GCS_VERBW, nullptr, reinterpret_cast<LPSTR>(verb), ARRAYSIZE(verb)
+		    )) || CompareStringOrdinal(verb, -1, L"runas", -1, TRUE) != CSTR_EQUAL)
+		{
+			continue;
+		}
+
+		if (!invoke) return S_OK;
+
+		auto command = CMINVOKECOMMANDINFO {};
+		command.cbSize = sizeof(command);
+		command.fMask = CMIC_MASK_NOASYNC;
+		command.lpVerb = MAKEINTRESOURCEA(offset);
+		command.nShow = SW_SHOWNORMAL;
+		return menu->InvokeCommand(&command);
+	}
+
+	return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
+}
+
 void runElevated(const QString& id, const AppActionInfo& app) {
 	auto shortcut = startMenuShortcut(app);
 	auto error = static_cast<DWORD>(ERROR_FILE_NOT_FOUND);
@@ -367,6 +417,7 @@ AppActionInfo AppActions::details(const QString& entryId) {
 	app.packaged = !app.packageFamilyName.isEmpty();
 
 	if (app.packaged) {
+		app.canRunAsAdmin = SUCCEEDED(packagedAdminAction(token, false));
 		app.canUninstall = !isSystemPackage(app.packageFamilyName);
 	} else {
 		app.target = win32Target(id, token);
@@ -399,7 +450,17 @@ bool AppActions::runAsAdmin(const QString& entryId) {
 	auto app = this->details(entryId);
 	if (!app.canRunAsAdmin) return false;
 
-	runLauncher([id = entryId, app]() { runElevated(id, app); });
+	runLauncher([id = entryId, app]() {
+		if (!app.packaged) {
+			runElevated(id, app);
+			return;
+		}
+
+		const auto result = packagedAdminAction(app.token, true);
+		if (FAILED(result) && result != HRESULT_FROM_WIN32(ERROR_CANCELLED)) {
+			qCWarning(logAppActions) << "Could not run" << id << "as administrator:" << Qt::hex << result;
+		}
+	});
 	return true;
 }
 

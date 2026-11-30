@@ -669,7 +669,7 @@ void DesktopSlide::liftFullscreen(qsizetype desktop) {
 
 void DesktopSlide::releaseThumb(const Thumb& thumb) {
 	if (thumb.thumbnail == nullptr) return;
-	if (thumb.window == nullptr) {
+	if (thumb.window == nullptr || this->liveThumbnails.value(thumb.window) != thumb.thumbnail) {
 		DwmUnregisterThumbnail(thumb.thumbnail);
 		return;
 	}
@@ -742,6 +742,8 @@ bool DesktopSlide::addLiveDesktop(qsizetype desktop, bool destination) {
 
 	auto lock = std::lock_guard(this->mutex);
 	QSet<HWND> existing;
+	QHash<HWND, Thumb> previousThumbs;
+	QList<Thumb> retired;
 	QSet<qsizetype> staleDesktops;
 	for (const auto& thumb: this->thumbs) {
 		auto* window = thumb.window != nullptr ? tracker->windowFor(thumb.window) : nullptr;
@@ -760,7 +762,11 @@ bool DesktopSlide::addLiveDesktop(qsizetype desktop, bool destination) {
 		}
 		const auto refreshThumb = destination && thumb.desktop == desktop
 		                       && (thumb.window != nullptr || !thumb.source.isValid());
-		if (stale || refreshThumb) {
+		if (refreshThumb) {
+			if (thumb.window != nullptr) previousThumbs.insert(thumb.window, thumb);
+			else retired.append(thumb);
+			this->thumbs.removeAt(i);
+		} else if (stale) {
 			this->releaseThumb(thumb);
 			this->thumbs.removeAt(i);
 		} else if (thumb.window != nullptr) {
@@ -808,12 +814,14 @@ bool DesktopSlide::addLiveDesktop(qsizetype desktop, bool destination) {
 	}
 	if (outOfOrder) {
 		for (auto* hwnd: sources) {
-			if (auto old = this->liveThumbnails.take(hwnd)) DwmUnregisterThumbnail(old);
+			if (auto old = this->liveThumbnails.take(hwnd); old && !previousThumbs.contains(hwnd))
+				DwmUnregisterThumbnail(old);
 			this->liveThumbnailOrder.removeAll(hwnd);
 		}
 	}
 
 	QList<Thumb> added;
+	qsizetype reused = 0;
 	bool complete = true;
 	for (auto* hwnd: sources) {
 		const auto rect = rectOf(hwnd);
@@ -836,12 +844,9 @@ bool DesktopSlide::addLiveDesktop(qsizetype desktop, bool destination) {
 			local = frame.translated(-this->monitor.topLeft());
 		if (local.isEmpty() || source.isEmpty() || !local.intersects(viewport)) continue;
 
+		const auto previousThumb = previousThumbs.value(hwnd);
 		auto thumbnail = this->liveThumbnail(hwnd);
-		if (thumbnail == nullptr) {
-			complete = false;
-			continue;
-		}
-		if (framedThumbnail || layoutFrames.contains(hwnd)) {
+		if (thumbnail != nullptr && (framedThumbnail || layoutFrames.contains(hwnd))) {
 			SIZE bitmap {};
 			if (SUCCEEDED(DwmQueryThumbnailSourceSize(thumbnail, &bitmap)) && bitmap.cx > 0 && bitmap.cy > 0) {
 				const QRect bitmapRect(0, 0, bitmap.cx, bitmap.cy);
@@ -852,14 +857,24 @@ bool DesktopSlide::addLiveDesktop(qsizetype desktop, bool destination) {
 					source = cropThumbSource(bitmapRect, windowRect, windowCrop);
 			}
 		}
-		DWM_THUMBNAIL_PROPERTIES props {};
-		props.dwFlags = DWM_TNP_RECTSOURCE | DWM_TNP_VISIBLE;
-		props.rcSource = toRect(source);
-		props.fVisible = FALSE;
-		if (FAILED(DwmUpdateThumbnailProperties(thumbnail, &props))) {
-			DwmUnregisterThumbnail(thumbnail);
-			this->liveThumbnails.remove(hwnd);
-			this->liveThumbnailOrder.removeAll(hwnd);
+		const auto keeping = thumbnail != nullptr && previousThumb.thumbnail == thumbnail;
+		if (thumbnail != nullptr && !keeping) {
+			DWM_THUMBNAIL_PROPERTIES props {};
+			props.dwFlags = DWM_TNP_RECTSOURCE;
+			props.rcSource = toRect(source);
+			if (FAILED(DwmUpdateThumbnailProperties(thumbnail, &props))) {
+				DwmUnregisterThumbnail(thumbnail);
+				this->liveThumbnails.remove(hwnd);
+				this->liveThumbnailOrder.removeAll(hwnd);
+				thumbnail = nullptr;
+			}
+		}
+		if (thumbnail == nullptr) {
+			if (previousThumb.thumbnail != nullptr) {
+				this->liveThumbnails.insert(hwnd, previousThumb.thumbnail);
+				this->liveThumbnailOrder.append(hwnd);
+				added.append(previousThumbs.take(hwnd));
+			}
 			complete = false;
 			continue;
 		}
@@ -872,9 +887,16 @@ bool DesktopSlide::addLiveDesktop(qsizetype desktop, bool destination) {
 		    .rect = local,
 		    .desktop = desktop,
 		    .window = hwnd,
+		    .visible = keeping ? previousThumb.visible : QRect(),
 		    .source = source,
 		    .fullscreen = fullscreen,
+		    .offset = keeping && previousThumb.rect == local && previousThumb.source == source
+		                  ? previousThumb.offset : std::numeric_limits<int>::min(),
 		});
+		if (keeping) {
+			previousThumbs.remove(hwnd);
+			++reused;
+		}
 	}
 	QList<DimWindow> stack;
 	for (auto i = added.size() - 1; i >= 0; i--)
@@ -909,7 +931,8 @@ bool DesktopSlide::addLiveDesktop(qsizetype desktop, bool destination) {
 	if (!known) this->addDialogs(desktop, added);
 	this->thumbs.append(added);
 	if (destination) {
-		qCDebug(logSlide) << "Desktop preview" << desktop << "uses" << layoutFrames.size() << "tile frames";
+		qCDebug(logSlide) << "Desktop preview" << desktop << "uses" << layoutFrames.size()
+		                  << "tile frames and kept" << reused << "thumbnail registrations";
 		auto elapsed = std::chrono::duration<double, std::milli>(
 		    std::chrono::steady_clock::now() - this->startedAt
 		).count();
@@ -917,6 +940,8 @@ bool DesktopSlide::addLiveDesktop(qsizetype desktop, bool destination) {
 		auto camera = this->cameraFrom + (this->cameraTo - this->cameraFrom) * ease(progress);
 		this->layoutThumbs(this->manual ? this->manualCamera : camera);
 	}
+	for (const auto& thumb: std::as_const(previousThumbs)) this->releaseThumb(thumb);
+	for (const auto& thumb: std::as_const(retired)) this->releaseThumb(thumb);
 	return complete;
 }
 

@@ -143,6 +143,8 @@ public:
 	bool detachTile(TrackedWindow* window);
 	bool dropOverviewTile(TrackedWindow* window, const QPointF& normalized);
 	[[nodiscard]] QRect overviewTileRect(TrackedWindow* window) const;
+	void prepareDesktopPreview();
+	[[nodiscard]] QRect desktopPreviewFrame(TrackedWindow* window, qsizetype desktop) const;
 	bool beginGestureMove(TrackedWindow* window);
 	[[nodiscard]] bool coversScreen(TrackedWindow* window) const;
 	void endGestureMove(TrackedWindow* window, std::optional<Edge> direction);

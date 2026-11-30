@@ -16,6 +16,7 @@
 #include <qhash.h>
 #include <qlogging.h>
 #include <qloggingcategory.h>
+#include <qmath.h>
 #include <qpointer.h>
 #include <qset.h>
 #include <qstringlist.h>
@@ -162,6 +163,16 @@ bool ownAppWindow(HWND hwnd) {
 	auto exStyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
 	return (style & WS_THICKFRAME) != 0 && (style & WS_CAPTION) == WS_CAPTION
 	    && (exStyle & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)) == 0;
+}
+
+QRect cropThumbSource(const QRect& source, const QRect& destination, const QRect& visible) {
+	const auto scaleX = static_cast<double>(source.width()) / destination.width();
+	const auto scaleY = static_cast<double>(source.height()) / destination.height();
+	const auto left = qFloor((visible.x() - destination.x()) * scaleX);
+	const auto top = qFloor((visible.y() - destination.y()) * scaleY);
+	const auto right = qCeil((visible.x() + visible.width() - destination.x()) * scaleX);
+	const auto bottom = qCeil((visible.y() + visible.height() - destination.y()) * scaleY);
+	return QRect(source.x() + left, source.y() + top, right - left, bottom - top).intersected(source);
 }
 
 QRect sourceOf(HWND hwnd, const QRect& rect) {
@@ -471,7 +482,8 @@ void DesktopSlide::retarget(qsizetype to) {
 	if (to == this->target) return;
 
 	this->destinationRefreshPending = false;
-	this->addLiveDesktop(to);
+	if (auto* tiling = TilingManager::active()) tiling->prepareDesktopPreview();
+	this->addLiveDesktop(to, true);
 	if (this->panelsCarried) {
 		this->liftFullscreen(to);
 	} else if (this->worker.joinable() && this->carryPanels()) {
@@ -731,7 +743,7 @@ void DesktopSlide::addDialogs(qsizetype desktop, QList<Thumb>& added) {
 	}
 }
 
-bool DesktopSlide::addLiveDesktop(qsizetype desktop, bool refresh) {
+bool DesktopSlide::addLiveDesktop(qsizetype desktop, bool destination) {
 	auto* tracker = WindowTracker::instance();
 	if (tracker == nullptr || this->overlay == nullptr) return false;
 
@@ -753,7 +765,7 @@ bool DesktopSlide::addLiveDesktop(qsizetype desktop, bool refresh) {
 		} else {
 			stale = staleDesktops.contains(thumb.desktop) && !thumb.source.isValid();
 		}
-		const auto refreshThumb = refresh && thumb.desktop == desktop
+		const auto refreshThumb = destination && thumb.desktop == desktop
 		                       && (thumb.window != nullptr || !thumb.source.isValid());
 		if (stale || refreshThumb) {
 			this->releaseThumb(thumb);
@@ -764,6 +776,7 @@ bool DesktopSlide::addLiveDesktop(qsizetype desktop, bool refresh) {
 	}
 
 	QList<HWND> sources;
+	QHash<HWND, QRect> layoutFrames;
 	auto* tiling = TilingManager::active();
 	const auto viewport = QRect(QPoint(), this->monitor.size());
 	const auto windows = topLevelWindows();
@@ -779,9 +792,10 @@ bool DesktopSlide::addLiveDesktop(qsizetype desktop, bool refresh) {
 		auto* window = tracker->windowFor(hwnd);
 		if (Scratchpad::holds(window) || this->pinned.contains(hwnd)) continue;
 		if (window == nullptr || window->minimized() || window->desktop() != desktop) continue;
-		auto rect = rectOf(hwnd);
-		if (!rect.intersects(this->monitor)) continue;
+		auto frame = destination && tiling != nullptr ? tiling->desktopPreviewFrame(window, desktop) : QRect();
+		if (!(frame.isEmpty() ? rectOf(hwnd) : frame).intersects(this->monitor)) continue;
 		if (this->stills.contains(hwnd)) continue;
+		if (!frame.isEmpty()) layoutFrames.insert(hwnd, frame);
 		if (tiling != nullptr && tiling->covers(window)) {
 			sources.removeIf([tracker, window](HWND under) {
 				auto* covered = tracker->windowFor(under);
@@ -825,14 +839,21 @@ bool DesktopSlide::addLiveDesktop(qsizetype desktop, bool refresh) {
 				local = frame.translated(-this->monitor.topLeft());
 			}
 		}
-		auto clipped = local.intersected(viewport);
-		if (clipped.isEmpty()) continue;
-		source = QRect(source.topLeft() + clipped.topLeft() - local.topLeft(), clipped.size());
+		if (const auto frame = layoutFrames.value(hwnd); !frame.isEmpty())
+			local = frame.translated(-this->monitor.topLeft());
+		if (local.isEmpty() || source.isEmpty() || !local.intersects(viewport)) continue;
 
 		auto thumbnail = this->liveThumbnail(hwnd);
 		if (thumbnail == nullptr) {
 			complete = false;
 			continue;
+		}
+		if (layoutFrames.contains(hwnd)) {
+			SIZE bitmap {};
+			if (SUCCEEDED(DwmQueryThumbnailSourceSize(thumbnail, &bitmap)) && bitmap.cx > 0 && bitmap.cy > 0) {
+				const QRect bitmapRect(0, 0, bitmap.cx, bitmap.cy);
+				source = source.intersects(bitmapRect) ? source.intersected(bitmapRect) : bitmapRect;
+			}
 		}
 		DWM_THUMBNAIL_PROPERTIES props {};
 		props.dwFlags = DWM_TNP_RECTSOURCE | DWM_TNP_VISIBLE;
@@ -851,7 +872,7 @@ bool DesktopSlide::addLiveDesktop(qsizetype desktop, bool refresh) {
 		               || (tracked != nullptr && tracked->borderlessFullscreen());
 		added.append({
 		    .thumbnail = thumbnail,
-		    .rect = clipped,
+		    .rect = local,
 		    .desktop = desktop,
 		    .window = hwnd,
 		    .source = source,
@@ -862,8 +883,8 @@ bool DesktopSlide::addLiveDesktop(qsizetype desktop, bool refresh) {
 	for (auto i = added.size() - 1; i >= 0; i--)
 	{
 		RECT bounds {};
-		auto rect = added[i].rect;
-		if (SUCCEEDED(DwmGetWindowAttribute(
+		auto rect = added[i].rect.intersected(viewport);
+		if (!layoutFrames.contains(added[i].window) && SUCCEEDED(DwmGetWindowAttribute(
 		        added[i].window,
 		        DWMWA_EXTENDED_FRAME_BOUNDS,
 		        &bounds,
@@ -890,7 +911,8 @@ bool DesktopSlide::addLiveDesktop(qsizetype desktop, bool refresh) {
 	});
 	if (!known) this->addDialogs(desktop, added);
 	this->thumbs.append(added);
-	if (refresh) {
+	if (destination) {
+		qCDebug(logSlide) << "Desktop preview" << desktop << "uses" << layoutFrames.size() << "tile frames";
 		auto elapsed = std::chrono::duration<double, std::milli>(
 		    std::chrono::steady_clock::now() - this->startedAt
 		).count();
@@ -1017,9 +1039,7 @@ void DesktopSlide::layoutThumbs(double camera) {
 			props.rcDestination = toRect(visible);
 			if (thumb.source.isValid()) {
 				props.dwFlags |= DWM_TNP_RECTSOURCE;
-				props.rcSource = toRect(QRect(
-				    thumb.source.topLeft() + visible.topLeft() - rect.topLeft(), visible.size()
-				));
+				props.rcSource = toRect(cropThumbSource(thumb.source, rect, visible));
 			}
 		}
 		if (SUCCEEDED(DwmUpdateThumbnailProperties(thumb.thumbnail, &props))) {

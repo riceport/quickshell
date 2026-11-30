@@ -70,7 +70,7 @@ private:
 	void goTo(qsizetype to);
 	bool start(qsizetype from, qsizetype to);
 	void retarget(qsizetype to);
-	bool addLiveDesktop(qsizetype desktop, bool refresh = false);
+	bool addLiveDesktop(qsizetype desktop, bool destination = false);
 	void refreshDestination();
 	void addSpecial();
 	void layoutSpecial();

@@ -4274,6 +4274,24 @@ bool TilingManager::detachTile(TrackedWindow* window) {
 	return true;
 }
 
+void TilingManager::prepareDesktopPreview() {
+	if (!this->mEnabled || (this->dirtyLayouts.isEmpty() && this->dirtyWindows.isEmpty())) return;
+	this->syncTimer.stop();
+	this->sync();
+}
+
+QRect TilingManager::desktopPreviewFrame(TrackedWindow* window, qsizetype desktop) const {
+	const auto iter = this->managed.find(window);
+	if (iter == this->managed.end()) return {};
+
+	const auto& m = iter->second;
+	if (m.layout == nullptr || m.layout->special || m.offscreen || m.staged()
+	    || this->desktops->indexOf(m.layout->desktop) != desktop || this->stateOf(m) != State::Tiled)
+		return {};
+
+	return m.accepted.isEmpty() ? m.target : m.accepted;
+}
+
 QRect TilingManager::overviewTileRect(TrackedWindow* window) const {
 	const auto iter = this->managed.find(window);
 	if (!this->mEnabled || iter == this->managed.end()) return {};

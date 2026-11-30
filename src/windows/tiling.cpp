@@ -663,9 +663,7 @@ void TilingManager::setAnimateMoves(bool animate) {
 	if (animate == this->mAnimateMoves) return;
 	this->mAnimateMoves = animate;
 	this->updateEarlyParking();
-		// DComposition is reserved for Super+D/F. Periodic close-frame captures
-		// are unnecessary during ordinary layout changes and can leave Chromium
-		// surfaces presenting old frames after a shell environment rebuild.
+	if (this->mEnabled && this->sceneAnimationsEnabled()) this->closeCacheTimer.start();
 	if (!animate) {
 		this->closeCacheTimer.stop();
 		DwindleScene::clearCloseCache();
@@ -680,6 +678,25 @@ void TilingManager::setAnimateMoves(bool animate) {
 		for (auto* layout: affected) this->markLayout(layout);
 	}
 	emit this->animateMovesChanged();
+}
+
+bool TilingManager::sceneAnimationsEnabled() const {
+	return this->mAnimateMoves && !this->mEnvironmentChanging && DwindleScene::enabled();
+}
+
+void TilingManager::setEnvironmentChanging(bool changing) {
+	if (this->mEnvironmentChanging == changing) return;
+	this->mEnvironmentChanging = changing;
+	if (changing) {
+		this->closeCacheTimer.stop();
+		DwindleScene::clearCloseCache();
+		DwindleScene::dismissAll();
+		const auto routes = this->dwindleRouteMonitors;
+		for (auto monitor: routes) this->clearDwindleRoute(monitor);
+		this->stopMotions();
+	} else if (this->mEnabled && this->sceneAnimationsEnabled()) {
+		this->closeCacheTimer.start();
+	}
 }
 
 namespace {
@@ -1296,7 +1313,7 @@ bool TilingManager::start() {
 
 	this->onActiveWindowChanged();
 	this->schedule();
-		// Keep the background close-cache sampler off for the hybrid DWM path.
+	if (this->sceneAnimationsEnabled()) this->closeCacheTimer.start();
 	return true;
 }
 
@@ -1426,7 +1443,7 @@ void TilingManager::unmanage(TrackedWindow* window) {
 		NotifyWinEvent(EVENT_OBJECT_VALUECHANGE, hwnd, OBJID_WINDOW, CHILDID_SELF);
 	for (auto& windows: this->dwindleOwnedWindows) windows.remove(hwnd);
 	auto closing = false;
-	if (DwindleScene::enabled() && this->mAnimateMoves && from != nullptr
+	if (this->sceneAnimationsEnabled() && from != nullptr
 	    && this->dwindleRouteMonitors.contains(monitorForScreen(from->screen))
 	    && this->layoutAlive(from)
 	    && !iter->second.fullscreen() && !iter->second.offscreen && !window->minimized()
@@ -1868,8 +1885,7 @@ void TilingManager::syncWindow(TrackedWindow* window) {
 
 	const auto transferred = m.layout != nullptr;
 	const auto pacedOpening = want != nullptr && !transferred && m.fresh
-	    && m.preTiling.isNull() && this->mAnimateMoves && DwindleScene::enabled() && startup::settled()
-	    && this->dwindleRouteMonitors.contains(monitorForScreen(want->screen))
+	    && m.preTiling.isNull() && this->sceneAnimationsEnabled() && startup::settled()
 	    && this->dragging == nullptr && this->edgeDragState.window == nullptr
 	    && this->sceneShows(want, this->desktops->currentIndex())
 	    && (special || (index == this->desktops->currentIndex() && index == this->desktops->shownIndex())) && isEarlyParked(window->hwnd());
@@ -1932,8 +1948,7 @@ void TilingManager::insertInto(
 
 	const auto newOpening = m.fresh && m.preTiling.isNull()
 	    && (!layout->special || this->sceneShows(layout, 0))
-	    && this->mAnimateMoves && DwindleScene::enabled()
-	    && this->dwindleRouteMonitors.contains(monitorForScreen(layout->screen));
+	    && this->sceneAnimationsEnabled();
 	if (m.preTiling.isNull()) {
 		QRect raw;
 		QRect frame;
@@ -2031,7 +2046,7 @@ void TilingManager::takeOut(Managed& m) {
 }
 
 void TilingManager::prepareClose(TrackedWindow* window) {
-	if (!DwindleScene::enabled() || !this->mAnimateMoves || this->barMoving
+	if (!this->sceneAnimationsEnabled() || this->barMoving
 	    || this->dragging != nullptr || !startup::settled()
 	    || this->desktops->shownIndex() != this->desktops->currentIndex())
 		return;
@@ -2193,7 +2208,7 @@ bool TilingManager::markDwindleOwners(Layout* layout) {
 }
 
 bool TilingManager::beginDwindleRoute(Layout* layout) {
-	if (!DwindleScene::enabled() || !this->mAnimateMoves || layout == nullptr
+	if (!this->sceneAnimationsEnabled() || layout == nullptr
 	    || layout->tree->kind() != tiling::Kind::Dwindle
 	    || !this->sceneShows(layout, this->desktops->currentIndex())) return false;
 	const auto monitor = monitorForScreen(layout->screen);
@@ -2222,7 +2237,7 @@ void TilingManager::clearDwindleRoute(HMONITOR monitor) {
 
 void TilingManager::apply(Layout* layout) {
 	if (!this->layoutAlive(layout)) return;
-	if (!startup::settled() && this->mAnimateMoves && DwindleScene::enabled() && !layout->special
+	if (!startup::settled() && this->sceneAnimationsEnabled() && !layout->special
 	    && this->sceneShows(layout, this->desktops->currentIndex()))
 	{
 		this->startupLayouts.insert(layout);
@@ -2247,12 +2262,7 @@ void TilingManager::apply(Layout* layout) {
 
 	auto presenting = false;
 	const auto monitor = monitorForScreen(layout->screen);
-	// DirectComposition is reserved for Super+D / Super+F. Ordinary layout
-	// changes (including rebuilding an environment's AppBars) must never
-	// start a scene: Chromium thumbnails can retain a stale frame while
-	// the live window moves underneath it.
-	if (DwindleScene::enabled() && this->dwindleRouteMonitors.contains(monitor)
-	    && this->sceneShows(layout, this->desktops->currentIndex())) {
+	if (this->sceneAnimationsEnabled() && this->sceneShows(layout, this->desktops->currentIndex())) {
 		QList<DwindleTile> plan;
 		bool changed = false;
 		if (!this->dwindlePlan(layout, rects.work, plan, changed, false)) DwindleScene::dismiss(monitor);
@@ -2736,7 +2746,7 @@ bool TilingManager::dwindlePlan(
     bool& changed,
     bool still
 ) {
-	if (!this->mAnimateMoves || this->dragging != nullptr || this->edgeDragState.window != nullptr
+	if (!this->sceneAnimationsEnabled() || this->dragging != nullptr || this->edgeDragState.window != nullptr
 	    || !startup::settled() || this->desktops->shownIndex() != this->desktops->currentIndex())
 		return false;
 	QSet<HWND> participants;
@@ -5610,6 +5620,8 @@ void Tiling::setEnabled(bool enabled) { TilingManager::instance()->setEnabled(en
 bool Tiling::suppressWindowShadows() const { return TilingManager::instance()->suppressWindowShadows(); }
 bool Tiling::animateMoves() const { return TilingManager::instance()->animateMoves(); }
 void Tiling::setAnimateMoves(bool animate) { TilingManager::instance()->setAnimateMoves(animate); }
+bool Tiling::environmentChanging() const { return TilingManager::instance()->environmentChanging(); }
+void Tiling::setEnvironmentChanging(bool changing) { TilingManager::instance()->setEnvironmentChanging(changing); }
 void Tiling::setSuppressWindowShadows(bool suppress) { TilingManager::instance()->setSuppressWindowShadows(suppress); }
 qint32 Tiling::gapsIn() const { return TilingManager::instance()->gapsIn(); }
 void Tiling::setGapsIn(qint32 gaps) { TilingManager::instance()->setGapsIn(gaps); }

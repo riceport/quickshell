@@ -33,6 +33,7 @@
 #include "tiling.hpp"
 #include "util.hpp"
 #include "window_decorations.hpp"
+#include "window_motion.hpp"
 #include "window_tracker.hpp"
 
 namespace qs::windows {
@@ -2207,13 +2208,14 @@ bool DwindleScene::cacheCloseFrame(HWND window, const QRect& bounds) {
 		generation = cache.generation;
 	}
 
-	return startCloseCapture([window, raw, bounds, radius, captured, pid, generation] {
+	const auto allowWindowCapture = !WindowMotion::travelsAsStill(window);
+	return startCloseCapture([window, raw, bounds, radius, captured, pid, generation, allowWindowCapture] {
 		auto pixels = QImage();
 		if (frame(window) == bounds && isUncovered(window, bounds, nullptr)) {
 			pixels = captureWorkspace(bounds);
 			if (!isUncovered(window, bounds, nullptr)) pixels = {};
 		}
-		if (pixels.isNull()) pixels = captureWindowPixels(window, raw, bounds);
+		if (pixels.isNull() && allowWindowCapture) pixels = captureWindowPixels(window, raw, bounds);
 		DWORD currentPid = 0;
 		if (pixels.isNull() || !GetWindowThreadProcessId(window, &currentPid)
 		    || pid != currentPid || frame(window) != bounds) return;

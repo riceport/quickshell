@@ -55,6 +55,7 @@ private:
 		QRect visible;
 		QRect source;
 		bool fullscreen = false;
+		int offset = 0;
 	};
 
 	struct Still {
@@ -69,7 +70,8 @@ private:
 	void goTo(qsizetype to);
 	bool start(qsizetype from, qsizetype to);
 	void retarget(qsizetype to);
-	bool addLiveDesktop(qsizetype desktop);
+	bool addLiveDesktop(qsizetype desktop, bool refresh = false);
+	void refreshDestination();
 	void addSpecial();
 	void layoutSpecial();
 	void releaseSpecial();
@@ -99,6 +101,7 @@ private:
 	QList<HWND> liveThumbnailOrder;
 	QTimer liveWarmTimer;
 	bool liveWarmPending = false;
+	bool destinationRefreshPending = false;
 	QRect monitor;
 	bool panelsCarried = false;
 	int travel = 0;

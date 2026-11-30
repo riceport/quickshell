@@ -63,7 +63,7 @@ public:
 	[[nodiscard]] bool isWindowOnCurrent(HWND hwnd) const;
 
 	bool switchTo(qsizetype index);
-	void switchToAsync(qsizetype index);
+	void switchToAsync(qsizetype index, bool commitImmediately = false);
 	[[nodiscard]] qsizetype shownIndex() const {
 		return this->pendingTarget >= 0 ? this->pendingTarget : this->mCurrent;
 	}

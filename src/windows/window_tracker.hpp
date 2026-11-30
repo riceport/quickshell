@@ -150,7 +150,8 @@ public:
 	void rescan();
 	void refreshForeground();
 	void noteMoveSize(HWND hwnd, bool started);
-	void activateAfterSwitch(TrackedWindow* window, qsizetype desktop);
+	void activateAfterSwitch(TrackedWindow* window, qsizetype desktop, bool commitImmediately = false);
+	[[nodiscard]] TrackedWindow* workspaceMoveTarget();
 	[[nodiscard]] bool activationPending() const { return this->activationDesktop >= 0; }
 
 signals:

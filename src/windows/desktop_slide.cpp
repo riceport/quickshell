@@ -269,6 +269,18 @@ DesktopSlide::DesktopSlide(QObject* parent): QObject(parent) {
 		};
 		QObject::connect(tracker, &WindowTracker::windowAdded, this, schedule);
 		QObject::connect(tracker, &WindowTracker::windowRemoved, this, schedule);
+		auto* desktops = VirtualDesktops::instance();
+		QObject::connect(desktops, &VirtualDesktops::currentChanged, this, [this, desktops]() {
+			this->destinationRefreshPending = this->overlay != nullptr
+			                               && this->target == desktops->currentIndex();
+		});
+		QObject::connect(
+		    TilingManager::instance(),
+		    &TilingManager::layoutApplied,
+		    this,
+		    &DesktopSlide::refreshDestination,
+		    Qt::QueuedConnection
+		);
 		this->warmLiveThumbs();
 	});
 }
@@ -458,6 +470,7 @@ bool DesktopSlide::start(qsizetype from, qsizetype to) {
 void DesktopSlide::retarget(qsizetype to) {
 	if (to == this->target) return;
 
+	this->destinationRefreshPending = false;
 	this->addLiveDesktop(to);
 	if (this->panelsCarried) {
 		this->liftFullscreen(to);
@@ -709,25 +722,44 @@ void DesktopSlide::addDialogs(qsizetype desktop, QList<Thumb>& added) {
 		if (FAILED(DwmRegisterThumbnail(this->overlay, iter->host, &thumbnail))) continue;
 		DWM_THUMBNAIL_PROPERTIES props {};
 		props.dwFlags = DWM_TNP_RECTSOURCE | DWM_TNP_VISIBLE | DWM_TNP_OPACITY;
-		props.rcSource = toRect(
-		    QRect(iter->source.topLeft() + clipped.topLeft() - local.topLeft(), clipped.size())
-		);
+		auto source = QRect(iter->source.topLeft() + clipped.topLeft() - local.topLeft(), clipped.size());
+		props.rcSource = toRect(source);
 		props.opacity = 255;
 		props.fVisible = FALSE;
 		DwmUpdateThumbnailProperties(thumbnail, &props);
-		added.append({.thumbnail = thumbnail, .rect = clipped, .desktop = desktop, .source = iter->source});
+		added.append({.thumbnail = thumbnail, .rect = clipped, .desktop = desktop, .source = source});
 	}
 }
 
-bool DesktopSlide::addLiveDesktop(qsizetype desktop) {
+bool DesktopSlide::addLiveDesktop(qsizetype desktop, bool refresh) {
 	auto* tracker = WindowTracker::instance();
 	if (tracker == nullptr || this->overlay == nullptr) return false;
 
+	auto lock = std::lock_guard(this->mutex);
 	QSet<HWND> existing;
-	{
-		auto lock = std::lock_guard(this->mutex);
-		for (const auto& thumb: this->thumbs) {
-			if (thumb.window != nullptr) existing.insert(thumb.window);
+	QSet<qsizetype> staleDesktops;
+	for (const auto& thumb: this->thumbs) {
+		auto* window = thumb.window != nullptr ? tracker->windowFor(thumb.window) : nullptr;
+		if (window != nullptr && window->desktop() != thumb.desktop) staleDesktops.insert(thumb.desktop);
+	}
+	for (auto i = this->thumbs.size(); i > 0;) {
+		const auto& thumb = this->thumbs[--i];
+		if (thumb.desktop < 0) continue;
+
+		auto stale = false;
+		if (thumb.window != nullptr) {
+			auto* window = tracker->windowFor(thumb.window);
+			stale = window != nullptr && window->desktop() != thumb.desktop;
+		} else {
+			stale = staleDesktops.contains(thumb.desktop) && !thumb.source.isValid();
+		}
+		const auto refreshThumb = refresh && thumb.desktop == desktop
+		                       && (thumb.window != nullptr || !thumb.source.isValid());
+		if (stale || refreshThumb) {
+			this->releaseThumb(thumb);
+			this->thumbs.removeAt(i);
+		} else if (thumb.window != nullptr) {
+			existing.insert(thumb.window);
 		}
 	}
 
@@ -857,9 +889,24 @@ bool DesktopSlide::addLiveDesktop(qsizetype desktop) {
 		return thumb.desktop == desktop && thumb.window == nullptr && thumb.source.isValid();
 	});
 	if (!known) this->addDialogs(desktop, added);
-	auto lock = std::lock_guard(this->mutex);
 	this->thumbs.append(added);
+	if (refresh) {
+		auto elapsed = std::chrono::duration<double, std::milli>(
+		    std::chrono::steady_clock::now() - this->startedAt
+		).count();
+		auto progress = std::clamp(elapsed / SLIDE_MS, 0.0, 1.0);
+		auto camera = this->cameraFrom + (this->cameraTo - this->cameraFrom) * ease(progress);
+		this->layoutThumbs(this->manual ? this->manualCamera : camera);
+	}
 	return complete;
+}
+
+void DesktopSlide::refreshDestination() {
+	if (!std::exchange(this->destinationRefreshPending, false) || this->overlay == nullptr) return;
+	if (this->target != VirtualDesktops::instance()->currentIndex()) return;
+
+	this->addLiveDesktop(this->target, true);
+	qCDebug(logSlide) << "Refreshed desktop slide after destination layout" << this->target;
 }
 
 // Special hides at once when a switch is asked for (its windows are pinned to every desktop and
@@ -959,17 +1006,26 @@ void DesktopSlide::layoutThumbs(double camera) {
 		if (base == this->bases.cend()) continue;
 		auto offset = static_cast<int>(std::lround(base.value() - camera));
 		auto rect = thumb.rect.translated(offset, 0);
-		auto visible = rect.intersects(viewport) ? rect : QRect();
-		if (visible == thumb.visible) continue;
+		auto visible = rect.intersected(viewport);
+		if (visible == thumb.visible && (visible.isEmpty() || offset == thumb.offset)) continue;
 
 		DWM_THUMBNAIL_PROPERTIES props {};
 		props.dwFlags = DWM_TNP_VISIBLE;
 		props.fVisible = visible.isEmpty() ? FALSE : TRUE;
 		if (props.fVisible) {
 			props.dwFlags |= DWM_TNP_RECTDESTINATION;
-			props.rcDestination = toRect(rect);
+			props.rcDestination = toRect(visible);
+			if (thumb.source.isValid()) {
+				props.dwFlags |= DWM_TNP_RECTSOURCE;
+				props.rcSource = toRect(QRect(
+				    thumb.source.topLeft() + visible.topLeft() - rect.topLeft(), visible.size()
+				));
+			}
 		}
-		if (SUCCEEDED(DwmUpdateThumbnailProperties(thumb.thumbnail, &props))) thumb.visible = visible;
+		if (SUCCEEDED(DwmUpdateThumbnailProperties(thumb.thumbnail, &props))) {
+			thumb.visible = visible;
+			thumb.offset = offset;
+		}
 	}
 }
 
@@ -1037,6 +1093,8 @@ void DesktopSlide::onSettled() {
 		return;
 	}
 
+	this->destinationRefreshPending = this->overlay != nullptr && desktops->currentIndex() == target;
+	this->refreshDestination();
 	QTimer::singleShot(HOLD_MS, this, [this, target, started]() {
 		{
 			auto lock = std::lock_guard(this->mutex);
@@ -1160,6 +1218,7 @@ void DesktopSlide::releaseBackdrop() {
 }
 
 void DesktopSlide::finish() {
+	this->destinationRefreshPending = false;
 	this->stop.store(true);
 	if (this->worker.joinable()) this->worker.join();
 	if (this->panelsCarried) {

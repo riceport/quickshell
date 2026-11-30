@@ -175,7 +175,12 @@ void moveWindowTo(TrackedWindow* window, qsizetype index, bool follow) {
 	}
 
 	behavior->prepareWarp(index, true);
-	window->activate();
+	auto* desktops = VirtualDesktops::instance();
+	if (desktops->accessorLoaded() && (index != desktops->currentIndex() || index != desktops->shownIndex())) {
+		WindowTracker::instance()->activateAfterSwitch(window, index, true);
+	} else {
+		window->activate();
+	}
 }
 
 bool closeShellWindow(HWND hwnd) {
@@ -358,8 +363,7 @@ void Dispatcher::dispatchLua(const LuaCall& call) {
 		auto* window = this->resolveWindow(windowArg);
 		if (t.contains("workspace")) {
 			if (!t.contains("window")) {
-				this->ipc->tracker()->syncActive();
-				window = this->ipc->tracker()->activeWindow();
+				window = this->ipc->tracker()->workspaceMoveTarget();
 			}
 			this->moveToWorkspace(window, t.value("workspace"), t.value("follow") != "false");
 		} else if (t.contains("x") || t.contains("y")) {
@@ -433,8 +437,7 @@ void Dispatcher::dispatchClassic(const QString& name, const QString& args) {
 		auto comma = args.indexOf(',');
 		auto workspace = comma == -1 ? args : args.left(comma);
 		auto window = comma == -1 ? QString() : args.mid(comma + 1);
-		if (window.trimmed().isEmpty()) tracker->syncActive();
-		auto* target = window.trimmed().isEmpty() ? tracker->activeWindow() : this->resolveWindow(window);
+		auto* target = window.trimmed().isEmpty() ? tracker->workspaceMoveTarget() : this->resolveWindow(window);
 		this->moveToWorkspace(target, workspace, name == "movetoworkspace");
 	} else if (name == "killactive") {
 			closeFocused(tracker);

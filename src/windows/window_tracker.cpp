@@ -532,11 +532,17 @@ void TrackedWindow::raise() {
 	forceForegroundWindow(target);
 }
 
-void WindowTracker::activateAfterSwitch(TrackedWindow* window, qsizetype desktop) {
+TrackedWindow* WindowTracker::workspaceMoveTarget() {
+	if (this->activationDesktop >= 0 && this->activation != nullptr) return this->activation.data();
+	this->syncActive();
+	return this->activeWindow();
+}
+
+void WindowTracker::activateAfterSwitch(TrackedWindow* window, qsizetype desktop, bool commitImmediately) {
 	this->activation = window;
 	this->activationDesktop = desktop;
 	this->activationTimer.start();
-	this->mDesktops->switchToAsync(desktop);
+	this->mDesktops->switchToAsync(desktop, commitImmediately);
 }
 
 void WindowTracker::finishActivation() {
@@ -710,7 +716,7 @@ WindowTracker::WindowTracker() {
 	this->activationTimer.setInterval(ACTIVATION_LIMIT_MS);
 	QObject::connect(&this->activationTimer, &QTimer::timeout, this, &WindowTracker::finishActivation);
 	QObject::connect(this->mDesktops, &VirtualDesktops::currentChanged, this, [this]() {
-		if (this->activationDesktop >= 0) this->finishActivation();
+		if (this->activationDesktop == this->mDesktops->currentIndex()) this->finishActivation();
 	});
 	QObject::connect(this->mDesktops, &VirtualDesktops::currentChanged, this, [this]() {
 		for (auto* window: this->mWindows) {

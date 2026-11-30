@@ -630,7 +630,7 @@ bool VirtualDesktops::switchTo(qsizetype index) {
 	return true;
 }
 
-void VirtualDesktops::switchToAsync(qsizetype index) {
+void VirtualDesktops::switchToAsync(qsizetype index, bool commitImmediately) {
 	if (index < 0 || index >= this->count()) return;
 
 	if (!this->accessor.loaded || this->accessor.goToDesktopNumber == nullptr
@@ -645,6 +645,7 @@ void VirtualDesktops::switchToAsync(qsizetype index) {
 		this->pendingTarget = index;
 		this->pendingCommitted = false;
 		if (shown != index) emit this->shownChanged();
+		if (commitImmediately) this->commitSwitch();
 		return;
 	}
 
@@ -654,10 +655,6 @@ void VirtualDesktops::switchToAsync(qsizetype index) {
 void VirtualDesktops::commitSwitch() {
 	if (this->pendingTarget < 0 || this->pendingCommitted) return;
 	this->pendingCommitted = true;
-	if (this->pendingTarget == this->mCurrent) {
-		this->pendingTarget = -1;
-		return;
-	}
 	this->queueSwitch(this->pendingTarget);
 }
 

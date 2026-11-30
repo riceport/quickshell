@@ -440,7 +440,7 @@ bool DesktopSlide::start(qsizetype from, qsizetype to) {
 	auto dpr = GetDpiForWindow(this->overlay) / 96.0;
 	this->travel = this->monitor.width() + static_cast<int>(std::lround(WORKSPACE_GAP * dpr));
 
-	if (!this->hurried) this->findPinned();
+	this->findPinned();
 	if (!this->hurried) this->captureDialogs(from);
 	this->prepareBackdrop();
 	WinPanelWindow::setCoverActive(true);
@@ -582,7 +582,6 @@ void DesktopSlide::warmLiveThumbs() {
 	if (monitor.isEmpty()) return;
 	const auto windows = topLevelWindows();
 	if (!this->prepareLiveOverlay(monitor, windows)) return;
-	this->findPinned();
 
 	for (auto iter = this->liveThumbnails.begin(); iter != this->liveThumbnails.end();) {
 		if (tracker->windowFor(iter.key()) != nullptr) {
@@ -1156,6 +1155,7 @@ void DesktopSlide::placeUnderPanels() {
 	}
 	QList<HWND> floatsAbove;
 	for (auto* hwnd = GetWindow(this->overlay, GW_HWNDPREV); hwnd != nullptr; hwnd = GetWindow(hwnd, GW_HWNDPREV)) {
+		if (this->pinned.contains(hwnd)) continue;
 		if (IsWindowVisible(hwnd) && (ownAppWindow(hwnd) || floatsAboveTiles(hwnd))) floatsAbove.append(hwnd);
 	}
 	for (auto* hwnd: floatsAbove) {

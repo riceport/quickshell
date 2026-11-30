@@ -209,12 +209,6 @@ double refreshPeriodMs() {
 	return 1000.0 / 60.0;
 }
 
-bool isChromium(HWND hwnd) {
-	wchar_t cls[64] {};
-	GetClassNameW(hwnd, cls, 64);
-	return wcsncmp(cls, L"Chrome_WidgetWin_", 17) == 0;
-}
-
 RECT toRect(const QRect& rect) {
 	return {rect.left(), rect.top(), rect.right() + 1, rect.bottom() + 1};
 }
@@ -822,22 +816,22 @@ bool DesktopSlide::addLiveDesktop(qsizetype desktop, bool destination) {
 	QList<Thumb> added;
 	bool complete = true;
 	for (auto* hwnd: sources) {
-		auto rect = rectOf(hwnd);
+		const auto rect = rectOf(hwnd);
+		const auto windowRect = QRect(QPoint(), rect.size());
 		auto source = sourceOf(hwnd, rect);
-		auto local = source.translated(rect.topLeft() - this->monitor.topLeft());
-		const auto framedThumbnail = hasWindowBackdrop(hwnd) || isChromium(hwnd);
+		auto framedThumbnail = false;
 		RECT bounds {};
-		if (framedThumbnail && source.size() == rect.size()
-		    && SUCCEEDED(
+		if (source == windowRect && SUCCEEDED(
 		        DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &bounds, sizeof(bounds))
 		    ))
 		{
-			QRect frame(bounds.left, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top);
-			if (!frame.isEmpty()) {
+			const QRect frame(bounds.left, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top);
+			if (!frame.isEmpty() && frame != rect && rect.contains(frame)) {
 				source = frame.translated(-rect.topLeft());
-				local = frame.translated(-this->monitor.topLeft());
+				framedThumbnail = true;
 			}
 		}
+		auto local = source.translated(rect.topLeft() - this->monitor.topLeft());
 		if (const auto frame = layoutFrames.value(hwnd); !frame.isEmpty())
 			local = frame.translated(-this->monitor.topLeft());
 		if (local.isEmpty() || source.isEmpty() || !local.intersects(viewport)) continue;
@@ -851,7 +845,6 @@ bool DesktopSlide::addLiveDesktop(qsizetype desktop, bool destination) {
 			SIZE bitmap {};
 			if (SUCCEEDED(DwmQueryThumbnailSourceSize(thumbnail, &bitmap)) && bitmap.cx > 0 && bitmap.cy > 0) {
 				const QRect bitmapRect(0, 0, bitmap.cx, bitmap.cy);
-				const QRect windowRect(QPoint(), rect.size());
 				const auto windowCrop = source.intersected(windowRect);
 				if (windowCrop.isEmpty())
 					source = bitmapRect;

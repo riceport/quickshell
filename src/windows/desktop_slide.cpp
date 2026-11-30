@@ -269,6 +269,18 @@ DesktopSlide::DesktopSlide(QObject* parent): QObject(parent) {
 		};
 		QObject::connect(tracker, &WindowTracker::windowAdded, this, schedule);
 		QObject::connect(tracker, &WindowTracker::windowRemoved, this, schedule);
+		auto* desktops = VirtualDesktops::instance();
+		QObject::connect(desktops, &VirtualDesktops::currentChanged, this, [this, desktops]() {
+			this->destinationRefreshPending = this->overlay != nullptr
+			                               && this->target == desktops->currentIndex();
+		});
+		QObject::connect(
+		    TilingManager::instance(),
+		    &TilingManager::layoutApplied,
+		    this,
+		    &DesktopSlide::refreshDestination,
+		    Qt::QueuedConnection
+		);
 		this->warmLiveThumbs();
 	});
 }
@@ -458,6 +470,7 @@ bool DesktopSlide::start(qsizetype from, qsizetype to) {
 void DesktopSlide::retarget(qsizetype to) {
 	if (to == this->target) return;
 
+	this->destinationRefreshPending = false;
 	this->addLiveDesktop(to);
 	if (this->panelsCarried) {
 		this->liftFullscreen(to);
@@ -719,15 +732,35 @@ void DesktopSlide::addDialogs(qsizetype desktop, QList<Thumb>& added) {
 	}
 }
 
-bool DesktopSlide::addLiveDesktop(qsizetype desktop) {
+bool DesktopSlide::addLiveDesktop(qsizetype desktop, bool refresh) {
 	auto* tracker = WindowTracker::instance();
 	if (tracker == nullptr || this->overlay == nullptr) return false;
 
+	auto lock = std::lock_guard(this->mutex);
 	QSet<HWND> existing;
-	{
-		auto lock = std::lock_guard(this->mutex);
-		for (const auto& thumb: this->thumbs) {
-			if (thumb.window != nullptr) existing.insert(thumb.window);
+	QSet<qsizetype> staleDesktops;
+	for (const auto& thumb: this->thumbs) {
+		auto* window = thumb.window != nullptr ? tracker->windowFor(thumb.window) : nullptr;
+		if (window != nullptr && window->desktop() != thumb.desktop) staleDesktops.insert(thumb.desktop);
+	}
+	for (auto i = this->thumbs.size(); i > 0;) {
+		const auto& thumb = this->thumbs[--i];
+		if (thumb.desktop < 0) continue;
+
+		auto stale = false;
+		if (thumb.window != nullptr) {
+			auto* window = tracker->windowFor(thumb.window);
+			stale = window != nullptr && window->desktop() != thumb.desktop;
+		} else {
+			stale = staleDesktops.contains(thumb.desktop) && !thumb.source.isValid();
+		}
+		const auto refreshThumb = refresh && thumb.desktop == desktop
+		                       && (thumb.window != nullptr || !thumb.source.isValid());
+		if (stale || refreshThumb) {
+			this->releaseThumb(thumb);
+			this->thumbs.removeAt(i);
+		} else if (thumb.window != nullptr) {
+			existing.insert(thumb.window);
 		}
 	}
 
@@ -857,9 +890,24 @@ bool DesktopSlide::addLiveDesktop(qsizetype desktop) {
 		return thumb.desktop == desktop && thumb.window == nullptr && thumb.source.isValid();
 	});
 	if (!known) this->addDialogs(desktop, added);
-	auto lock = std::lock_guard(this->mutex);
 	this->thumbs.append(added);
+	if (refresh) {
+		auto elapsed = std::chrono::duration<double, std::milli>(
+		    std::chrono::steady_clock::now() - this->startedAt
+		).count();
+		auto progress = std::clamp(elapsed / SLIDE_MS, 0.0, 1.0);
+		auto camera = this->cameraFrom + (this->cameraTo - this->cameraFrom) * ease(progress);
+		this->layoutThumbs(this->manual ? this->manualCamera : camera);
+	}
 	return complete;
+}
+
+void DesktopSlide::refreshDestination() {
+	if (!std::exchange(this->destinationRefreshPending, false) || this->overlay == nullptr) return;
+	if (this->target != VirtualDesktops::instance()->currentIndex()) return;
+
+	this->addLiveDesktop(this->target, true);
+	qCDebug(logSlide) << "Refreshed desktop slide after destination layout" << this->target;
 }
 
 // Special hides at once when a switch is asked for (its windows are pinned to every desktop and
@@ -1037,6 +1085,8 @@ void DesktopSlide::onSettled() {
 		return;
 	}
 
+	this->destinationRefreshPending = this->overlay != nullptr && desktops->currentIndex() == target;
+	this->refreshDestination();
 	QTimer::singleShot(HOLD_MS, this, [this, target, started]() {
 		{
 			auto lock = std::lock_guard(this->mutex);
@@ -1160,6 +1210,7 @@ void DesktopSlide::releaseBackdrop() {
 }
 
 void DesktopSlide::finish() {
+	this->destinationRefreshPending = false;
 	this->stop.store(true);
 	if (this->worker.joinable()) this->worker.join();
 	if (this->panelsCarried) {

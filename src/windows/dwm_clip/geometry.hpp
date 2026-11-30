@@ -15,6 +15,14 @@ inline RECT clipBounds(RECT rect, LONG trimRight, LONG trimBottom) {
     return rect;
 }
 
+inline RECT clipManagedTile(RECT rect, bool tiled, LONG windowWidth, LONG windowHeight,
+                            LONG tileWidth, LONG tileHeight, LONG trimRight, LONG trimBottom) {
+    if (!tiled || tileWidth <= 0 || tileHeight <= 0 || windowWidth <= 0 || windowHeight <= 0)
+        return rect;
+    return clipBounds(rect, clippedOverflow(windowWidth, tileWidth, trimRight),
+                      clippedOverflow(windowHeight, tileHeight, trimBottom));
+}
+
 inline float customRadius(float original, LONG radius) {
     if (original <= 0.0f || radius <= 0) return original;
     return original * static_cast<float>(std::clamp<LONG>(radius, 0, 200)) / 8.0f;

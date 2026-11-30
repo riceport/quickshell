@@ -531,9 +531,17 @@ tiling::CenterMode centerModeOf(const QString& value) {
 bool floatsAboveTiles(HWND hwnd) { return GetPropW(hwnd, FLOAT_TOPMOST_PROP) != nullptr; }
 
 static void markNoMinimum(HWND hwnd, const QRect& raw) {
+	const auto width = std::max(1, raw.width());
+	const auto height = std::max(1, raw.height());
+	const auto previousWidth = static_cast<int>(reinterpret_cast<INT_PTR>(GetPropW(hwnd, L"qs.tw")));
+	const auto previousHeight = static_cast<int>(reinterpret_cast<INT_PTR>(GetPropW(hwnd, L"qs.th")));
 	elevated::setProp(hwnd, NO_MINIMUM_PROP, reinterpret_cast<HANDLE>(1)); // NOLINT(performance-no-int-to-ptr)
-	elevated::setProp(hwnd, L"qs.tw", reinterpret_cast<HANDLE>(static_cast<INT_PTR>(std::max(1, raw.width()))));  // NOLINT(performance-no-int-to-ptr)
-	elevated::setProp(hwnd, L"qs.th", reinterpret_cast<HANDLE>(static_cast<INT_PTR>(std::max(1, raw.height())))); // NOLINT(performance-no-int-to-ptr)
+	elevated::setProp(hwnd, L"qs.tw", reinterpret_cast<HANDLE>(static_cast<INT_PTR>(width)));  // NOLINT(performance-no-int-to-ptr)
+	elevated::setProp(hwnd, L"qs.th", reinterpret_cast<HANDLE>(static_cast<INT_PTR>(height))); // NOLINT(performance-no-int-to-ptr)
+	// An oversized window can retain its native size while its target tile
+	// changes. Force DWM to re-evaluate the clip even when no resize occurs.
+	if ((previousWidth != width || previousHeight != height) && GetPropW(hwnd, CLIPPED_PROP))
+		refreshDwmClip(hwnd);
 }
 
 static void clearNoMinimum(HWND hwnd) {
@@ -655,7 +663,9 @@ void TilingManager::setAnimateMoves(bool animate) {
 	if (animate == this->mAnimateMoves) return;
 	this->mAnimateMoves = animate;
 	this->updateEarlyParking();
-	if (this->mEnabled && animate && DwindleScene::enabled()) this->closeCacheTimer.start();
+		// DComposition is reserved for Super+D/F. Periodic close-frame captures
+		// are unnecessary during ordinary layout changes and can leave Chromium
+		// surfaces presenting old frames after a shell environment rebuild.
 	if (!animate) {
 		this->closeCacheTimer.stop();
 		DwindleScene::clearCloseCache();
@@ -1286,7 +1296,7 @@ bool TilingManager::start() {
 
 	this->onActiveWindowChanged();
 	this->schedule();
-	if (this->mAnimateMoves && DwindleScene::enabled()) this->closeCacheTimer.start();
+		// Keep the background close-cache sampler off for the hybrid DWM path.
 	return true;
 }
 
@@ -1859,6 +1869,7 @@ void TilingManager::syncWindow(TrackedWindow* window) {
 	const auto transferred = m.layout != nullptr;
 	const auto pacedOpening = want != nullptr && !transferred && m.fresh
 	    && m.preTiling.isNull() && this->mAnimateMoves && DwindleScene::enabled() && startup::settled()
+	    && this->dwindleRouteMonitors.contains(monitorForScreen(want->screen))
 	    && this->dragging == nullptr && this->edgeDragState.window == nullptr
 	    && this->sceneShows(want, this->desktops->currentIndex())
 	    && (special || (index == this->desktops->currentIndex() && index == this->desktops->shownIndex())) && isEarlyParked(window->hwnd());
@@ -1921,7 +1932,8 @@ void TilingManager::insertInto(
 
 	const auto newOpening = m.fresh && m.preTiling.isNull()
 	    && (!layout->special || this->sceneShows(layout, 0))
-	    && this->mAnimateMoves && DwindleScene::enabled();
+	    && this->mAnimateMoves && DwindleScene::enabled()
+	    && this->dwindleRouteMonitors.contains(monitorForScreen(layout->screen));
 	if (m.preTiling.isNull()) {
 		QRect raw;
 		QRect frame;
@@ -2234,8 +2246,13 @@ void TilingManager::apply(Layout* layout) {
 	layout->tree->compute(rects.work);
 
 	auto presenting = false;
-	if (DwindleScene::enabled() && this->sceneShows(layout, this->desktops->currentIndex())) {
-		auto monitor = monitorForScreen(layout->screen);
+	const auto monitor = monitorForScreen(layout->screen);
+	// DirectComposition is reserved for Super+D / Super+F. Ordinary layout
+	// changes (including rebuilding an environment's AppBars) must never
+	// start a scene: Chromium thumbnails can retain a stale frame while
+	// the live window moves underneath it.
+	if (DwindleScene::enabled() && this->dwindleRouteMonitors.contains(monitor)
+	    && this->sceneShows(layout, this->desktops->currentIndex())) {
 		QList<DwindleTile> plan;
 		bool changed = false;
 		if (!this->dwindlePlan(layout, rects.work, plan, changed, false)) DwindleScene::dismiss(monitor);
@@ -2999,6 +3016,7 @@ bool TilingManager::needsNativeFrameRefresh(Managed& m) {
 	    || (m.layout->special && !this->sceneShows(m.layout, 0)) || m.staged()
 	    || m.offscreen || m.fullscreen() || m.layout->tree->kind() != tiling::Kind::Dwindle)
 		return false;
+	if (!this->dwindleRouteMonitors.contains(monitorForScreen(m.layout->screen))) return false;
 
 	auto* hwnd = m.window->hwnd();
 	if (windowClass(hwnd) != QStringLiteral("Chrome_WidgetWin_1")) return false;
@@ -3918,17 +3936,17 @@ static bool exceedsTile(const QRect& frame, const QRect& tile) {
 	                        || frame.height() > tile.height() + EDGE_TOLERANCE);
 }
 
-bool TilingManager::acceptClippedTile(Managed& m, const QRect& frame, bool allowCentered) {
-	if (!dwmClipsOversizedTiles() || !exceedsTile(frame, m.target)) return false;
-	const auto anchored = qAbs(frame.left() - m.target.left()) <= EDGE_TOLERANCE
-	                   && qAbs(frame.top() - m.target.top()) <= EDGE_TOLERANCE;
-	if (!anchored && !(allowCentered && m.target.contains(frame.center()))) return false;
+bool TilingManager::acceptClippedTile(Managed& m, const QRect& frame) {
+	if (!dwmClipsOversizedTiles() || !tiling::canClipOversizedTile(frame, m.target, EDGE_TOLERANCE))
+		return false;
 
 	qCInfo(logTiling) << "Window" << m.window->addressHex() << m.window->appId() << "is bigger than its tile"
 	                  << m.target << "(is" << frame << "); DWM clips it and it stays tiled.";
 	m.accepted = frame;
 	m.verifying = false;
+	const auto firstClip = GetPropW(m.window->hwnd(), CLIPPED_PROP) == nullptr;
 	elevated::setProp(m.window->hwnd(), CLIPPED_PROP, reinterpret_cast<HANDLE>(1)); // NOLINT(performance-no-int-to-ptr)
+	if (firstClip) refreshDwmClip(m.window->hwnd());
 	this->tuckUnderNeighbours(m, frame);
 	return true;
 }
@@ -3938,15 +3956,22 @@ bool TilingManager::placeOversizedTileWithoutResizing(Managed& m, const QRect& f
 	const auto hwnd = m.window->hwnd();
 	const auto raw = rawFor(hwnd, m.target);
 	m.triedPositionOnly = true;
+	m.verifying = true;
 	m.before = frame;
 	m.deadline = QDateTime::currentMSecsSinceEpoch() + DEADLINE_MS;
 	qCDebug(logTiling) << "Moving oversized window" << m.window->addressHex()
 	                   << "without resizing, from" << frame << "to tile" << m.target;
-	return elevated::setWindowPos(
+	if (!elevated::setWindowPos(
 	    hwnd, nullptr, raw.left(), raw.top(), 0, 0,
 	    SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE |
 	        SWP_NOSENDCHANGING | SWP_ASYNCWINDOWPOS
-	);
+	)) {
+		m.triedPositionOnly = false;
+		m.verifying = false;
+		return false;
+	}
+	this->armDeadline();
+	return true;
 }
 
 void TilingManager::giveUp(Managed& m, const QRect& frame) {
@@ -3957,7 +3982,7 @@ void TilingManager::giveUp(Managed& m, const QRect& frame) {
 		return;
 	}
 
-	if (this->acceptClippedTile(m, frame, true)) return;
+	if (this->acceptClippedTile(m, frame) || this->placeOversizedTileWithoutResizing(m, frame)) return;
 
 	if (exceedsTile(frame, m.target) || !m.target.contains(frame.center())) {
 		qCInfo(logTiling) << "Window" << m.window->addressHex() << m.window->appId()

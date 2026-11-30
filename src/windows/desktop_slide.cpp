@@ -825,9 +825,9 @@ bool DesktopSlide::addLiveDesktop(qsizetype desktop, bool destination) {
 		auto rect = rectOf(hwnd);
 		auto source = sourceOf(hwnd, rect);
 		auto local = source.translated(rect.topLeft() - this->monitor.topLeft());
-		auto backdrop = hasWindowBackdrop(hwnd);
+		const auto framedThumbnail = hasWindowBackdrop(hwnd) || isChromium(hwnd);
 		RECT bounds {};
-		if ((backdrop || isChromium(hwnd)) && source.size() == rect.size()
+		if (framedThumbnail && source.size() == rect.size()
 		    && SUCCEEDED(
 		        DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &bounds, sizeof(bounds))
 		    ))
@@ -847,11 +847,16 @@ bool DesktopSlide::addLiveDesktop(qsizetype desktop, bool destination) {
 			complete = false;
 			continue;
 		}
-		if (layoutFrames.contains(hwnd)) {
+		if (framedThumbnail || layoutFrames.contains(hwnd)) {
 			SIZE bitmap {};
 			if (SUCCEEDED(DwmQueryThumbnailSourceSize(thumbnail, &bitmap)) && bitmap.cx > 0 && bitmap.cy > 0) {
 				const QRect bitmapRect(0, 0, bitmap.cx, bitmap.cy);
-				source = source.intersects(bitmapRect) ? source.intersected(bitmapRect) : bitmapRect;
+				const QRect windowRect(QPoint(), rect.size());
+				const auto windowCrop = source.intersected(windowRect);
+				if (windowCrop.isEmpty())
+					source = bitmapRect;
+				else if (source.size() != bitmapRect.size())
+					source = cropThumbSource(bitmapRect, windowRect, windowCrop);
 			}
 		}
 		DWM_THUMBNAIL_PROPERTIES props {};

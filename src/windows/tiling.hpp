@@ -400,7 +400,7 @@ private:
 	void onDeadline();
 	void drop(Managed& m, const QPoint& cursor);
 	bool insertAtCursor(Managed& m, const GUID& desktop, const QPoint& cursor);
-	bool acceptClippedTile(Managed& m, const QRect& frame, bool allowCentered = false);
+	bool acceptClippedTile(Managed& m, const QRect& frame);
 	bool placeOversizedTileWithoutResizing(Managed& m, const QRect& frame);
 	void giveUp(Managed& m, const QRect& frame);
 	void tuckUnderNeighbours(const Managed& m, const QRect& frame);

@@ -1207,6 +1207,8 @@ void HotkeyManager::releaseAllGlobals() {
 }
 
 void HotkeyManager::runDispatch(const Bind& bind) {
+	if (bind.argument == QStringLiteral("noop")) return;
+
 	auto* generation = EngineGeneration::currentGeneration();
 	if (generation == nullptr || generation->engine == nullptr) {
 		qCWarning(logHotkeys) << "No shell generation to dispatch" << bind.argument << "to.";

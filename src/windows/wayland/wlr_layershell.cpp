@@ -17,6 +17,10 @@ WlrLayershell::WlrLayershell(WinPanelWindow* panel): QObject(panel), panel(panel
 	QObject::connect(panel, &WinPanelWindow::layerChanged, this, &WlrLayershell::layerChanged);
 	QObject::connect(panel, &WinPanelWindow::namespaceChanged, this, &WlrLayershell::namespaceChanged);
 	QObject::connect(panel, &WinPanelWindow::keyboardFocusChanged, this, &WlrLayershell::keyboardFocusChanged);
+	QObject::connect(panel, &WinPanelWindow::anchorsChanged, this, &WlrLayershell::anchorsChanged);
+	QObject::connect(panel, &WinPanelWindow::exclusiveZoneChanged, this, &WlrLayershell::exclusiveZoneChanged);
+	QObject::connect(panel, &WinPanelWindow::exclusionModeChanged, this, &WlrLayershell::exclusionModeChanged);
+	QObject::connect(panel, &WinPanelWindow::marginsChanged, this, &WlrLayershell::marginsChanged);
 	// clang-format on
 }
 

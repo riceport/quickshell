@@ -21,6 +21,7 @@
 #include <qtypes.h>
 #include <qurl.h>
 
+#include "../core/localpath.hpp"
 #include "../core/logcat.hpp"
 #include "../core/util.hpp"
 
@@ -363,18 +364,19 @@ void FileView::operationFinished() {
 	}
 
 	qCDebug(logFileView) << "Async operation finished for" << this;
+	const auto reader = this->liveReader() != nullptr;
+	auto* operation = this->liveOperation;
+	this->liveOperation = nullptr;
 	this->writeData = FileViewData();
-	this->updateState(this->liveOperation->state);
+	this->updateState(operation->state);
 
-	if (this->liveReader()) {
+	if (reader) {
 		if (this->state.error) emit this->loadFailed(this->state.error);
 		else emit this->loaded();
 	} else {
 		if (this->state.error) emit this->saveFailed(this->state.error);
 		else emit this->saved();
 	}
-
-	this->liveOperation = nullptr;
 }
 
 void FileView::reload() { this->updatePath(); }
@@ -383,10 +385,13 @@ bool FileView::waitForJob() {
 	if (this->liveOperation != nullptr) {
 		QObject::disconnect(this->liveOperation, nullptr, this, nullptr);
 		this->liveOperation->block();
+		const auto reader = this->liveReader() != nullptr;
+		auto* operation = this->liveOperation;
+		this->liveOperation = nullptr;
 		this->writeData = FileViewData();
-		this->updateState(this->liveOperation->state);
+		this->updateState(operation->state);
 
-		if (this->liveReader()) {
+		if (reader) {
 			if (this->state.error) emit this->loadFailed(this->state.error);
 			else emit this->loaded();
 		} else {
@@ -394,7 +399,6 @@ bool FileView::waitForJob() {
 			else emit this->saved();
 		}
 
-		this->liveOperation = nullptr;
 		return true;
 	} else return false;
 }
@@ -464,11 +468,7 @@ void FileView::updateState(FileViewState& newState) {
 QString FileView::path() const { return this->state.path; }
 
 void FileView::setPath(const QString& path) {
-#ifdef _WIN32
-	auto p = path.startsWith("file://") ? QUrl(path).toLocalFile() : path;
-#else
-	auto p = path.startsWith("file://") ? path.sliced(7) : path;
-#endif
+	auto p = qs::localPath(path);
 	if (p == this->targetPath) return;
 
 	if (this->liveWriter()) {

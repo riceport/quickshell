@@ -16,6 +16,7 @@
 #include <qtypes.h>
 #include <qvariant.h>
 
+#include "../core/localpath.hpp"
 #include "../core/generation.hpp"
 #include "../core/qmlglobal.hpp"
 #include "../core/reload.hpp"
@@ -73,7 +74,7 @@ QString Process::workingDirectory() const {
 
 void Process::setWorkingDirectory(const QString& workingDirectory) {
 	auto absolute =
-	    workingDirectory.isEmpty() ? workingDirectory : QDir(workingDirectory).absolutePath();
+	    workingDirectory.isEmpty() ? workingDirectory : QDir(qs::localPath(workingDirectory)).absolutePath();
 	if (absolute == this->mWorkingDirectory) return;
 	this->mWorkingDirectory = absolute;
 	emit this->workingDirectoryChanged();
@@ -188,12 +189,12 @@ void Process::startProcessIfReady() {
 	this->targetRunning = false;
 
 	auto& cmd = this->mCommand.first();
-	if (cmd.startsWith("file://")) {
-		cmd = cmd.sliced(7);
-	} else if (cmd.startsWith("root://")) {
+	if (cmd.startsWith("root://")) {
 		cmd = cmd.sliced(7);
 		auto& root = EngineGeneration::findObjectGeneration(this)->rootPath;
 		cmd = root.filePath(cmd.startsWith('/') ? cmd.sliced(1) : cmd);
+	} else {
+		cmd = qs::localPath(cmd);
 	}
 
 	auto args = this->mCommand.sliced(1);

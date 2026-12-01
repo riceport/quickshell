@@ -22,7 +22,7 @@
 #include <quuid.h>
 
 #include "../../../core/logcat.hpp"
-#include "../../util.hpp"
+#include "util.hpp"
 
 namespace qs::windows::services::systray {
 

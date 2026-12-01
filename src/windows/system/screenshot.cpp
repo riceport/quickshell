@@ -22,7 +22,7 @@
 #include <qurl.h>
 
 #include "../capture.hpp"
-#include "../util.hpp"
+#include "util.hpp"
 
 namespace qs::windows::sys {
 

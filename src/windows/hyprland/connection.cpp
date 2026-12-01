@@ -26,7 +26,7 @@
 #include "../scratchpad.hpp"
 #include "../super_drag.hpp"
 #include "../tiling.hpp"
-#include "../util.hpp"
+#include "util.hpp"
 #include "../virtual_desktops.hpp"
 #include "wm_link.hpp"
 #include "../window_tracker.hpp"

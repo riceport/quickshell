@@ -30,7 +30,7 @@
 #include <winrt/Windows.System.UserProfile.h>
 
 #include "../services/message_window.hpp"
-#include "../util.hpp"
+#include "util.hpp"
 #include "../virtual_desktops.hpp"
 
 using Microsoft::WRL::ComPtr;

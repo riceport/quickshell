@@ -14,7 +14,7 @@
 
 #include "../recorder/audio_capture.hpp"
 #include "../recorder/recording.hpp"
-#include "../util.hpp"
+#include "util.hpp"
 
 namespace qs::windows::sys {
 

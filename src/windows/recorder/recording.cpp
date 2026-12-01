@@ -24,7 +24,7 @@
 #include <qthread.h>
 #include <winrt/base.h>
 
-#include "../util.hpp"
+#include "util.hpp"
 #include "audio_capture.hpp"
 #include "audio_dsp.hpp"
 #include "clock.hpp"

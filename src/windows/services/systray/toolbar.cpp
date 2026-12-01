@@ -9,7 +9,7 @@
 #include <qloggingcategory.h>
 
 #include "../../../core/logcat.hpp"
-#include "../../util.hpp"
+#include "util.hpp"
 #include "hook.hpp"
 
 namespace qs::windows::services::systray {

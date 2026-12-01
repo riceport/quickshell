@@ -1,5 +1,5 @@
 #include "dispatcher.hpp"
-#include "../elevated_helper/client.hpp"
+#include "elevated_helper/client.hpp"
 #include <cstdlib>
 #include <limits>
 #include <optional>
@@ -25,7 +25,7 @@
 #include "../scratchpad.hpp"
 #include "../screen_zoom.hpp"
 #include "../tiling.hpp"
-#include "../util.hpp"
+#include "util.hpp"
 #include "../virtual_desktops.hpp"
 #include "../window_manager.hpp"
 #include "../window_motion.hpp"

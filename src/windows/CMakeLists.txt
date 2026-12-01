@@ -1,3 +1,7 @@
+set(QS_AUTOSTART_NAME "illogical-impulse" CACHE STRING "Run key value and scheduled task prefix Autostart uses to start the shell itself")
+set(QS_AUTOSTART_DESCRIPTION "Starts illogical-impulse (ii-windows) when you sign in." CACHE STRING "Description of the scheduled task that starts the shell itself")
+set(QS_AUTOSTART_ARGS "-n -c ii" CACHE STRING "Arguments the shell's own startup entry passes to qsw.exe (empty: the config that turned it on)")
+set(RICEPORT_HELPER_TASK_PREFIX "${QS_AUTOSTART_NAME}" CACHE STRING "" FORCE)
 set(RICEPORT_WM_SOURCE_DIR "${PROJECT_SOURCE_DIR}/external/riceport-wm" CACHE PATH "riceport-wm checkout that provides the window layout engine and riceport-wm.exe")
 if (NOT EXISTS "${RICEPORT_WM_SOURCE_DIR}/CMakeLists.txt")
 	message(FATAL_ERROR "riceport-wm not found at ${RICEPORT_WM_SOURCE_DIR}: run git submodule update --init or set RICEPORT_WM_SOURCE_DIR")
@@ -5,12 +9,10 @@ endif()
 set(RICEPORT_WINDOW_MANAGER_TESTS OFF CACHE BOOL "" FORCE)
 add_subdirectory("${RICEPORT_WM_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/riceport-wm")
 include_directories("${RICEPORT_WM_SOURCE_DIR}/src")
-set_target_properties(riceport-wm PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+set_target_properties(riceport-wm riceport-window-helper PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 install(TARGETS riceport-wm RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 qt_add_library(quickshell-windows STATIC
-	util.cpp
-	elevated_helper/client.cpp
 	startup.cpp
 	appbar.cpp
 	input_mask.cpp
@@ -127,9 +129,6 @@ qt_add_resources(quickshell-windows "windows-panel-effects"
 	FILES shaders/panel_effect.frag.qsb
 )
 
-set(QS_AUTOSTART_NAME "illogical-impulse" CACHE STRING "Run key value and scheduled task prefix Autostart uses to start the shell itself")
-set(QS_AUTOSTART_DESCRIPTION "Starts illogical-impulse (ii-windows) when you sign in." CACHE STRING "Description of the scheduled task that starts the shell itself")
-set(QS_AUTOSTART_ARGS "-n -c ii" CACHE STRING "Arguments the shell's own startup entry passes to qsw.exe (empty: the config that turned it on)")
 configure_file(system/autostart_config.hpp.in "${CMAKE_CURRENT_BINARY_DIR}/autostart_config.hpp" @ONLY)
 
 target_include_directories(quickshell-windows PRIVATE
@@ -196,10 +195,6 @@ if (park_arch STREQUAL "x64")
 		UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 endif()
 
-add_executable(quickshell-window-helper WIN32 elevated_helper/helper_main.cpp)
-set_target_properties(quickshell-window-helper PROPERTIES OUTPUT_NAME qs-window-helper RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-target_compile_definitions(quickshell-window-helper PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(quickshell-window-helper PRIVATE advapi32 user32 ole32)
 
 target_link_libraries(quickshell-windows PRIVATE
 	Riceport::WindowManager

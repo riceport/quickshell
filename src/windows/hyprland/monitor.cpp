@@ -10,7 +10,7 @@
 #include <qvariant.h>
 
 #include "../scratchpad.hpp"
-#include "../util.hpp"
+#include "util.hpp"
 #include "connection.hpp"
 #include "workspace.hpp"
 

@@ -29,7 +29,7 @@
 #include "../../core/desktopentry.hpp"
 #include "../../core/logcat.hpp"
 #include "../desktopentry_backend.hpp"
-#include "../util.hpp"
+#include "util.hpp"
 
 using Microsoft::WRL::ComPtr;
 

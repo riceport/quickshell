@@ -32,7 +32,7 @@
 
 #include "../cursor_image.hpp"
 #include "../screen_zoom.hpp"
-#include "../util.hpp"
+#include "util.hpp"
 
 using namespace winrt::Windows::Graphics::Capture;
 using namespace winrt::Windows::Graphics::DirectX;

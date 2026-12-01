@@ -22,7 +22,7 @@
 
 #include "../../core/qmlscreen.hpp"
 #include "../capture.hpp"
-#include "../util.hpp"
+#include "util.hpp"
 #include "toplevel.hpp"
 
 using namespace qs::windows::capture;

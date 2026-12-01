@@ -36,7 +36,7 @@
 
 #include "../../core/logcat.hpp"
 #include "../startup.hpp"
-#include "../util.hpp"
+#include "util.hpp"
 #include "gamma.hpp"
 
 using Microsoft::WRL::ComPtr;

@@ -23,7 +23,7 @@
 #include "input_mask.hpp"
 #include "startup.hpp"
 #include "util.hpp"
-#include "tiling.hpp"
+#include "wm_mirror.hpp"
 #include "panel_window.hpp"
 
 namespace qs::windows {
@@ -372,7 +372,7 @@ void TaskbarManager::setAlwaysHidden(bool alwaysHidden) {
 	this->refreshMode();
 	WinPanelWindow::workAreaPolicyChanged();
 	emit this->alwaysHiddenChanged();
-	if (auto* tiling = TilingManager::active()) tiling->workAreaChanged();
+	WmMirror::instance()->workAreaChanged(false);
 }
 
 void TaskbarManager::refreshMode() {
@@ -734,7 +734,7 @@ void TaskbarManager::onCheck() {
 
 void TaskbarManager::onDisplayChanged() {
 	invalidateExpectedWorkAreas();
-	if (auto* tiling = TilingManager::active()) tiling->workAreaChanged();
+	WmMirror::instance()->workAreaChanged(false);
 	if (!this->enabled) return;
 	this->restoreLegacyAutoHide();
 

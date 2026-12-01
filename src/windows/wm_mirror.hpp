@@ -116,6 +116,9 @@ public:
 	[[nodiscard]] HMONITOR specialMonitor() const { return this->mSpecialMonitor; }
 
 	void send(const QCborMap& command);
+	void workAreaChanged(bool evenWhenTilingOff);
+	void setSuperDragSuspended(bool suspended);
+	void enableWorkspaceWheel();
 
 signals:
 	void windowAdded(MirrorWindow* window);

@@ -31,13 +31,13 @@
 #include "../core/generation.hpp"
 #include "../core/paths.hpp"
 #include "services/notifications/server.hpp"
-#include "super_drag.hpp"
 #include "../core/instanceinfo.hpp"
 #include "../core/rootwrapper.hpp"
 #include "../io/ipchandler.hpp"
 #include "keyboard_hook.hpp"
 #include "system/keyboard.hpp"
 #include "util.hpp"
+#include "wm_mirror.hpp"
 
 #include <shlwapi.h>
 #pragma comment(lib, "shlwapi.lib")
@@ -891,7 +891,7 @@ void HotkeyManager::registerAll() {
 void HotkeyManager::setPassthrough(bool passthrough) {
 	if (passthrough == this->mPassthrough) return;
 	this->mPassthrough = passthrough;
-	SuperDragManager::setSuspended(passthrough);
+	WmMirror::instance()->setSuperDragSuspended(passthrough);
 	this->unregisterAll();
 	this->registerAll();
 	emit this->bindsChanged();

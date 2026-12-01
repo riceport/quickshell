@@ -23,7 +23,6 @@
 #include "../../core/qmlscreen.hpp"
 #include "../input_mask.hpp"
 #include "../shell_bridge_impl.hpp"
-#include "super_drag.hpp"
 #include "dispatcher.hpp"
 #include "util.hpp"
 #include "virtual_desktops.hpp"
@@ -160,15 +159,7 @@ HyprlandIpc::HyprlandIpc()
 	masks->acquireButtonEvents();
 	masks->acquireMonitorEvents();
 
-	using WheelBind = qs::windows::SuperDragManager::WheelBind;
-	qs::windows::SuperDragManager::instance()->setWorkspaceWheel([this](int steps, WheelBind bind) {
-		auto amount = QString(steps > 0 ? "+%1" : "-%1").arg(qAbs(steps));
-		switch (bind) {
-		case WheelBind::Workspace: this->dispatch("workspace " + amount); break;
-		case WheelBind::OccupiedWorkspace: this->dispatch("workspace r" + amount); break;
-		case WheelBind::MoveWindow: this->dispatch("movetoworkspace r" + amount); break;
-		}
-	});
+	this->mTracker->enableWorkspaceWheel();
 	QObject::connect(
 	    masks,
 	    &qs::windows::InputMaskTracker::cursorMonitorChanged,

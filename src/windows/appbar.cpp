@@ -15,8 +15,8 @@
 #include <qtimer.h>
 #include <qtypes.h>
 
-#include "tiling.hpp"
 #include "util.hpp"
+#include "wm_mirror.hpp"
 
 namespace qs::windows {
 
@@ -211,7 +211,7 @@ QRect WinAppBar::reserve(HWND hwnd, UINT edge, const QRect& monitor, qint32 size
 	this->mPositionValid = true;
 	if (setOwnReservation(hwnd, monitor, edge, this->mReserved)) {
 		QTimer::singleShot(0, QCoreApplication::instance(), []() {
-			TilingManager::instance()->workAreaChanged();
+			WmMirror::instance()->workAreaChanged(true);
 		});
 	}
 	return this->reservedRect();
@@ -226,7 +226,7 @@ void WinAppBar::remove() {
 	auto data = appBarData(this->mHwnd);
 	SHAppBarMessage(ABM_REMOVE, &data);
 	QTimer::singleShot(0, QCoreApplication::instance(), []() {
-		TilingManager::instance()->workAreaChanged();
+		WmMirror::instance()->workAreaChanged(true);
 	});
 	forgetRegistration(this->mHwnd);
 	this->invalidate();

@@ -105,6 +105,16 @@ WmMirror::WmMirror() {
 
 void WmMirror::send(const QCborMap& command) { StateLink::instance()->handle(command); }
 
+void WmMirror::workAreaChanged(bool evenWhenTilingOff) {
+	this->send({{QStringLiteral("t"), QStringLiteral("workArea")}, {QStringLiteral("off"), evenWhenTilingOff}});
+}
+
+void WmMirror::setSuperDragSuspended(bool suspended) {
+	this->send({{QStringLiteral("t"), QStringLiteral("superDragSuspended")}, {QStringLiteral("v"), suspended}});
+}
+
+void WmMirror::enableWorkspaceWheel() { this->send({{QStringLiteral("t"), QStringLiteral("workspaceWheel")}}); }
+
 MirrorWindow* WmMirror::windowAt(const QCborValue& address) const {
 	return this->byHwnd.value(hwndFrom(address));
 }

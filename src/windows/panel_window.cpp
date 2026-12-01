@@ -54,6 +54,7 @@
 #include "tiling.hpp"
 #include "util.hpp"
 #include "virtual_desktops.hpp"
+#include "wm_mirror.hpp"
 
 namespace qs::windows {
 
@@ -1726,7 +1727,7 @@ bool WinPanelWindow::handleNativeMessage(MSG* msg, qintptr* result) {
 			invalidateExpectedWorkAreas();
 			this->appBar.invalidatePosition();
 			this->scheduleUpdateDimensions();
-			if (auto* tiling = TilingManager::active()) tiling->workAreaChanged();
+			WmMirror::instance()->workAreaChanged(false);
 		}
 		break;
 	case WM_POWERBROADCAST:

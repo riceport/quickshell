@@ -1,38 +1,27 @@
 #include "super_drag_qml.hpp"
 
-#include "super_drag.hpp"
-#include "elevated_helper/client.hpp"
-#include "dwindle_scene.hpp"
-#include "shell_bridge.hpp"
-#include "scratchpad.hpp"
-#include "tiling.hpp"
-#include "window_motion.hpp"
-#include "virtual_desktops.hpp"
-#include "util.hpp"
-#include "window_snap.hpp"
-#include "window_tracker.hpp"
+#include <qcolor.h>
+#include <qlist.h>
+#include <qstring.h>
+#include <qstringlist.h>
+#include <qvariant.h>
+
+#include "wm_mirror.hpp"
 
 namespace qs::windows {
 
 SuperDrag::SuperDrag(QObject* parent): QObject(parent) {
-	QObject::connect(
-	    SuperDragManager::instance(),
-	    &SuperDragManager::focusFollowsMouseChanged,
-	    this,
-	    &SuperDrag::focusFollowsMouseChanged
-	);
-	QObject::connect(
-	    SuperDragManager::instance(),
-	    &SuperDragManager::enabledChanged,
-	    this,
-	    &SuperDrag::enabledChanged
-	);
+	auto* mirror = WmMirror::instance();
+	mirror->watchSettings(QStringLiteral("superDrag"));
+	QObject::connect(mirror, &WmMirror::settingChanged, this, [this](const QString& key) {
+		if (key == QStringLiteral("superDrag.enabled")) emit this->enabledChanged();
+		else if (key == QStringLiteral("superDrag.focusFollowsMouse")) emit this->focusFollowsMouseChanged();
+	});
 }
 
-bool SuperDrag::enabled() const { return SuperDragManager::instance()->enabled(); }
-void SuperDrag::setEnabled(bool enabled) { SuperDragManager::instance()->setEnabled(enabled); }
-
-bool SuperDrag::focusFollowsMouse() const { return SuperDragManager::instance()->focusFollowsMouse(); }
-void SuperDrag::setFocusFollowsMouse(bool enabled) { SuperDragManager::instance()->setFocusFollowsMouse(enabled); }
+bool SuperDrag::enabled() const { return WmMirror::instance()->setting(QStringLiteral("superDrag.enabled")).toBool(); }
+void SuperDrag::setEnabled(bool enabled) { WmMirror::instance()->configure(QStringLiteral("superDrag.enabled"), enabled); }
+bool SuperDrag::focusFollowsMouse() const { return WmMirror::instance()->setting(QStringLiteral("superDrag.focusFollowsMouse")).toBool(); }
+void SuperDrag::setFocusFollowsMouse(bool enabled) { WmMirror::instance()->configure(QStringLiteral("superDrag.focusFollowsMouse"), enabled); }
 
 } // namespace qs::windows

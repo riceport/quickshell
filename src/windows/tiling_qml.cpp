@@ -1,116 +1,93 @@
 #include "tiling_qml.hpp"
 
-#include "tiling.hpp"
-#include "elevated_helper/client.hpp"
-#include "dwindle_scene.hpp"
-#include "focus_on_activate.hpp"
-#include "shell_bridge.hpp"
-#include "scratchpad.hpp"
-#include "super_drag.hpp"
-#include "tiling_target.hpp"
-#include "startup.hpp"
-#include "util.hpp"
-#include "virtual_desktops.hpp"
-#include "window_decorations.hpp"
-#include "window_motion.hpp"
-#include "window_tracker.hpp"
+#include <qcolor.h>
+#include <qlist.h>
+#include <qstring.h>
+#include <qstringlist.h>
+#include <qvariant.h>
+
+#include "wm_mirror.hpp"
 
 namespace qs::windows {
 
 Tiling::Tiling(QObject* parent): QObject(parent) {
-	auto* manager = TilingManager::instance();
-	QObject::connect(manager, &TilingManager::enabledChanged, this, &Tiling::enabledChanged);
-	QObject::connect(manager, &TilingManager::suppressWindowShadowsChanged, this, &Tiling::suppressWindowShadowsChanged);
-	QObject::connect(manager, &TilingManager::animateMovesChanged, this, &Tiling::animateMovesChanged);
-	QObject::connect(manager, &TilingManager::gapsInChanged, this, &Tiling::gapsInChanged);
-	QObject::connect(manager, &TilingManager::gapsOutChanged, this, &Tiling::gapsOutChanged);
-	// clang-format off
-	QObject::connect(manager, &TilingManager::preserveSplitChanged, this, &Tiling::preserveSplitChanged);
-	// clang-format on
-	QObject::connect(manager, &TilingManager::excludedChanged, this, &Tiling::excludedChanged);
-	QObject::connect(manager, &TilingManager::fullscreenScreensChanged, this, &Tiling::fullscreenScreensChanged);
-	QObject::connect(manager, &TilingManager::fullscreenConflict, this, &Tiling::fullscreenConflict);
-	QObject::connect(manager, &TilingManager::layoutChanged, this, &Tiling::layoutChanged);
-	QObject::connect(manager, &TilingManager::smartSplitChanged, this, &Tiling::smartSplitChanged);
-	QObject::connect(manager, &TilingManager::forceSplitChanged, this, &Tiling::forceSplitChanged);
-	// clang-format off
-	QObject::connect(manager, &TilingManager::defaultSplitRatioChanged, this, &Tiling::defaultSplitRatioChanged);
-	QObject::connect(manager, &TilingManager::masterNewStatusChanged, this, &Tiling::masterNewStatusChanged);
-	QObject::connect(manager, &TilingManager::masterNewOnTopChanged, this, &Tiling::masterNewOnTopChanged);
-	QObject::connect(manager, &TilingManager::masterOrientationChanged, this, &Tiling::masterOrientationChanged);
-	// clang-format on
-	QObject::connect(manager, &TilingManager::masterFactorChanged, this, &Tiling::masterFactorChanged);
-	// clang-format off
-	QObject::connect(manager, &TilingManager::scrollingColumnWidthChanged, this, &Tiling::scrollingColumnWidthChanged);
-	QObject::connect(manager, &TilingManager::scrollingPresetsChanged, this, &Tiling::scrollingPresetsChanged);
-	QObject::connect(manager, &TilingManager::scrollingCenterChanged, this, &Tiling::scrollingCenterChanged);
-	// clang-format on
+	auto* mirror = WmMirror::instance();
+	mirror->watchSettings(QStringLiteral("tiling"));
+	QObject::connect(mirror, &WmMirror::settingChanged, this, [this](const QString& key) {
+		if (key == QStringLiteral("tiling.enabled")) emit this->enabledChanged();
+		else if (key == QStringLiteral("tiling.suppressWindowShadows")) emit this->suppressWindowShadowsChanged();
+		else if (key == QStringLiteral("tiling.animateMoves")) emit this->animateMovesChanged();
+		else if (key == QStringLiteral("tiling.gapsIn")) emit this->gapsInChanged();
+		else if (key == QStringLiteral("tiling.gapsOut")) emit this->gapsOutChanged();
+		else if (key == QStringLiteral("tiling.preserveSplit")) emit this->preserveSplitChanged();
+		else if (key == QStringLiteral("tiling.excluded")) emit this->excludedChanged();
+		else if (key == QStringLiteral("tiling.fullscreenScreens")) emit this->fullscreenScreensChanged();
+		else if (key == QStringLiteral("tiling.layout")) emit this->layoutChanged();
+		else if (key == QStringLiteral("tiling.smartSplit")) emit this->smartSplitChanged();
+		else if (key == QStringLiteral("tiling.forceSplit")) emit this->forceSplitChanged();
+		else if (key == QStringLiteral("tiling.defaultSplitRatio")) emit this->defaultSplitRatioChanged();
+		else if (key == QStringLiteral("tiling.masterNewStatus")) emit this->masterNewStatusChanged();
+		else if (key == QStringLiteral("tiling.masterNewOnTop")) emit this->masterNewOnTopChanged();
+		else if (key == QStringLiteral("tiling.masterOrientation")) emit this->masterOrientationChanged();
+		else if (key == QStringLiteral("tiling.masterFactor")) emit this->masterFactorChanged();
+		else if (key == QStringLiteral("tiling.scrollingColumnWidth")) emit this->scrollingColumnWidthChanged();
+		else if (key == QStringLiteral("tiling.scrollingPresets")) emit this->scrollingPresetsChanged();
+		else if (key == QStringLiteral("tiling.scrollingCenter")) emit this->scrollingCenterChanged();
+	});
+	QObject::connect(mirror, &WmMirror::fullscreenConflict, this, &Tiling::fullscreenConflict);
 }
 
-void Tiling::relayout() { TilingManager::instance()->relayout(); }
+void Tiling::relayout() { WmMirror::instance()->relayout(); }
 void Tiling::expectBarSpace(const QString& screenName, bool top, int reserved) {
-	TilingManager::instance()->expectBarSpace(screenName, top, reserved);
+	WmMirror::instance()->expectBarSpace(screenName, top, reserved);
 }
 
-bool Tiling::enabled() const { return TilingManager::instance()->enabled(); }
-void Tiling::setEnabled(bool enabled) { TilingManager::instance()->setEnabled(enabled); }
-bool Tiling::suppressWindowShadows() const { return TilingManager::instance()->suppressWindowShadows(); }
-bool Tiling::animateMoves() const { return TilingManager::instance()->animateMoves(); }
-void Tiling::setAnimateMoves(bool animate) { TilingManager::instance()->setAnimateMoves(animate); }
-bool Tiling::environmentChanging() const { return TilingManager::instance()->environmentChanging(); }
-void Tiling::setEnvironmentChanging(bool changing) { TilingManager::instance()->setEnvironmentChanging(changing); }
-void Tiling::setSuppressWindowShadows(bool suppress) { TilingManager::instance()->setSuppressWindowShadows(suppress); }
-qint32 Tiling::gapsIn() const { return TilingManager::instance()->gapsIn(); }
-void Tiling::setGapsIn(qint32 gaps) { TilingManager::instance()->setGapsIn(gaps); }
-qint32 Tiling::gapsOut() const { return TilingManager::instance()->gapsOut(); }
-void Tiling::setGapsOut(qint32 gaps) { TilingManager::instance()->setGapsOut(gaps); }
-bool Tiling::preserveSplit() const { return TilingManager::instance()->preserveSplit(); }
-void Tiling::setPreserveSplit(bool preserve) {
-	TilingManager::instance()->setPreserveSplit(preserve);
-}
-QStringList Tiling::excluded() const { return TilingManager::instance()->excluded(); }
-QStringList Tiling::fullscreenScreens() const { return TilingManager::instance()->fullscreenScreens(); }
-void Tiling::setExcluded(const QStringList& excluded) {
-	TilingManager::instance()->setExcluded(excluded);
-}
-
-QString Tiling::layout() const { return TilingManager::instance()->layout(); }
-void Tiling::setLayout(const QString& layout) { TilingManager::instance()->setLayout(layout); }
-bool Tiling::smartSplit() const { return TilingManager::instance()->smartSplit(); }
-void Tiling::setSmartSplit(bool smart) { TilingManager::instance()->setSmartSplit(smart); }
-qint32 Tiling::forceSplit() const { return TilingManager::instance()->forceSplit(); }
-void Tiling::setForceSplit(qint32 force) { TilingManager::instance()->setForceSplit(force); }
-double Tiling::defaultSplitRatio() const { return TilingManager::instance()->defaultSplitRatio(); }
-void Tiling::setDefaultSplitRatio(double ratio) {
-	TilingManager::instance()->setDefaultSplitRatio(ratio);
-}
-QString Tiling::masterNewStatus() const { return TilingManager::instance()->masterNewStatus(); }
-void Tiling::setMasterNewStatus(const QString& status) {
-	TilingManager::instance()->setMasterNewStatus(status);
-}
-bool Tiling::masterNewOnTop() const { return TilingManager::instance()->masterNewOnTop(); }
-void Tiling::setMasterNewOnTop(bool onTop) { TilingManager::instance()->setMasterNewOnTop(onTop); }
-QString Tiling::masterOrientation() const { return TilingManager::instance()->masterOrientation(); }
-void Tiling::setMasterOrientation(const QString& orientation) {
-	TilingManager::instance()->setMasterOrientation(orientation);
-}
-double Tiling::masterFactor() const { return TilingManager::instance()->masterFactor(); }
-void Tiling::setMasterFactor(double factor) { TilingManager::instance()->setMasterFactor(factor); }
-double Tiling::scrollingColumnWidth() const {
-	return TilingManager::instance()->scrollingColumnWidth();
-}
-void Tiling::setScrollingColumnWidth(double width) {
-	TilingManager::instance()->setScrollingColumnWidth(width);
-}
+bool Tiling::enabled() const { return WmMirror::instance()->setting(QStringLiteral("tiling.enabled")).toBool(); }
+void Tiling::setEnabled(bool enabled) { WmMirror::instance()->configure(QStringLiteral("tiling.enabled"), enabled); }
+bool Tiling::suppressWindowShadows() const { return WmMirror::instance()->setting(QStringLiteral("tiling.suppressWindowShadows")).toBool(); }
+void Tiling::setSuppressWindowShadows(bool suppress) { WmMirror::instance()->configure(QStringLiteral("tiling.suppressWindowShadows"), suppress); }
+bool Tiling::animateMoves() const { return WmMirror::instance()->setting(QStringLiteral("tiling.animateMoves")).toBool(); }
+void Tiling::setAnimateMoves(bool animate) { WmMirror::instance()->configure(QStringLiteral("tiling.animateMoves"), animate); }
+bool Tiling::environmentChanging() const { return WmMirror::instance()->setting(QStringLiteral("tiling.environmentChanging")).toBool(); }
+void Tiling::setEnvironmentChanging(bool changing) { WmMirror::instance()->configure(QStringLiteral("tiling.environmentChanging"), changing); }
+qint32 Tiling::gapsIn() const { return WmMirror::instance()->setting(QStringLiteral("tiling.gapsIn")).toInt(); }
+void Tiling::setGapsIn(qint32 gaps) { WmMirror::instance()->configure(QStringLiteral("tiling.gapsIn"), gaps); }
+qint32 Tiling::gapsOut() const { return WmMirror::instance()->setting(QStringLiteral("tiling.gapsOut")).toInt(); }
+void Tiling::setGapsOut(qint32 gaps) { WmMirror::instance()->configure(QStringLiteral("tiling.gapsOut"), gaps); }
+bool Tiling::preserveSplit() const { return WmMirror::instance()->setting(QStringLiteral("tiling.preserveSplit")).toBool(); }
+void Tiling::setPreserveSplit(bool preserve) { WmMirror::instance()->configure(QStringLiteral("tiling.preserveSplit"), preserve); }
+QStringList Tiling::excluded() const { return WmMirror::instance()->setting(QStringLiteral("tiling.excluded")).toStringList(); }
+void Tiling::setExcluded(const QStringList& excluded) { WmMirror::instance()->configure(QStringLiteral("tiling.excluded"), excluded); }
+QStringList Tiling::fullscreenScreens() const { return WmMirror::instance()->setting(QStringLiteral("tiling.fullscreenScreens")).toStringList(); }
+QString Tiling::layout() const { return WmMirror::instance()->setting(QStringLiteral("tiling.layout")).toString(); }
+void Tiling::setLayout(const QString& layout) { WmMirror::instance()->configure(QStringLiteral("tiling.layout"), layout); }
+bool Tiling::smartSplit() const { return WmMirror::instance()->setting(QStringLiteral("tiling.smartSplit")).toBool(); }
+void Tiling::setSmartSplit(bool smart) { WmMirror::instance()->configure(QStringLiteral("tiling.smartSplit"), smart); }
+qint32 Tiling::forceSplit() const { return WmMirror::instance()->setting(QStringLiteral("tiling.forceSplit")).toInt(); }
+void Tiling::setForceSplit(qint32 force) { WmMirror::instance()->configure(QStringLiteral("tiling.forceSplit"), force); }
+double Tiling::defaultSplitRatio() const { return WmMirror::instance()->setting(QStringLiteral("tiling.defaultSplitRatio")).toDouble(); }
+void Tiling::setDefaultSplitRatio(double ratio) { WmMirror::instance()->configure(QStringLiteral("tiling.defaultSplitRatio"), ratio); }
+QString Tiling::masterNewStatus() const { return WmMirror::instance()->setting(QStringLiteral("tiling.masterNewStatus")).toString(); }
+void Tiling::setMasterNewStatus(const QString& status) { WmMirror::instance()->configure(QStringLiteral("tiling.masterNewStatus"), status); }
+bool Tiling::masterNewOnTop() const { return WmMirror::instance()->setting(QStringLiteral("tiling.masterNewOnTop")).toBool(); }
+void Tiling::setMasterNewOnTop(bool onTop) { WmMirror::instance()->configure(QStringLiteral("tiling.masterNewOnTop"), onTop); }
+QString Tiling::masterOrientation() const { return WmMirror::instance()->setting(QStringLiteral("tiling.masterOrientation")).toString(); }
+void Tiling::setMasterOrientation(const QString& orientation) { WmMirror::instance()->configure(QStringLiteral("tiling.masterOrientation"), orientation); }
+double Tiling::masterFactor() const { return WmMirror::instance()->setting(QStringLiteral("tiling.masterFactor")).toDouble(); }
+void Tiling::setMasterFactor(double factor) { WmMirror::instance()->configure(QStringLiteral("tiling.masterFactor"), factor); }
+double Tiling::scrollingColumnWidth() const { return WmMirror::instance()->setting(QStringLiteral("tiling.scrollingColumnWidth")).toDouble(); }
+void Tiling::setScrollingColumnWidth(double width) { WmMirror::instance()->configure(QStringLiteral("tiling.scrollingColumnWidth"), width); }
 QList<double> Tiling::scrollingPresets() const {
-	return TilingManager::instance()->scrollingPresets();
+	QList<double> list;
+	for (const auto& value: WmMirror::instance()->setting(QStringLiteral("tiling.scrollingPresets")).toList()) list.append(value.toDouble());
+	return list;
 }
 void Tiling::setScrollingPresets(const QList<double>& presets) {
-	TilingManager::instance()->setScrollingPresets(presets);
+	QVariantList list;
+	for (auto value: presets) list.append(value);
+	WmMirror::instance()->configure(QStringLiteral("tiling.scrollingPresets"), list);
 }
-QString Tiling::scrollingCenter() const { return TilingManager::instance()->scrollingCenter(); }
-void Tiling::setScrollingCenter(const QString& center) {
-	TilingManager::instance()->setScrollingCenter(center);
-}
+QString Tiling::scrollingCenter() const { return WmMirror::instance()->setting(QStringLiteral("tiling.scrollingCenter")).toString(); }
+void Tiling::setScrollingCenter(const QString& center) { WmMirror::instance()->configure(QStringLiteral("tiling.scrollingCenter"), center); }
 
 } // namespace qs::windows

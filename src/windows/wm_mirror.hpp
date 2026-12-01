@@ -12,6 +12,7 @@
 #include <qtclasshelpermacros.h>
 #include <qtmetamacros.h>
 #include <qtypes.h>
+#include <qvariant.h>
 
 namespace qs::windows {
 
@@ -124,6 +125,11 @@ public:
 	void panelForgotten(qint64 id);
 	void stackPanel(const QCborMap& panel);
 	void setFullscreenAppActive(bool active);
+	void watchSettings(const QString& group);
+	[[nodiscard]] QVariant setting(const QString& key) const { return this->settings.value(key); }
+	void configure(const QString& key, const QVariant& value);
+	void relayout();
+	void expectBarSpace(const QString& screenName, bool top, int reserved);
 
 signals:
 	void windowAdded(MirrorWindow* window);
@@ -139,6 +145,8 @@ signals:
 	void windowTilingChanged(MirrorWindow* window);
 	void layoutApplied();
 	void panelLayerRequested(qint64 id);
+	void settingChanged(const QString& key);
+	void fullscreenConflict(const QString& appId, const QString& title, bool exclusive);
 
 private:
 	WmMirror();
@@ -153,6 +161,7 @@ private:
 	qsizetype mShown = -1;
 	bool mSpecialShown = false;
 	HMONITOR mSpecialMonitor = nullptr;
+	QHash<QString, QVariant> settings;
 };
 
 } // namespace qs::windows

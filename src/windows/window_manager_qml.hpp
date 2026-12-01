@@ -4,7 +4,8 @@
 #include <qqmlintegration.h>
 #include <qtmetamacros.h>
 
-#include "window_manager.hpp"
+#include <qcolor.h>
+#include <qstring.h>
 
 namespace qs::windows {
 

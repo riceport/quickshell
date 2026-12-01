@@ -4,7 +4,9 @@
 #include <qqmlintegration.h>
 #include <qtmetamacros.h>
 
-#include "tiling.hpp"
+#include <qlist.h>
+#include <qstring.h>
+#include <qstringlist.h>
 
 namespace qs::windows {
 

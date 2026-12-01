@@ -4,7 +4,6 @@
 #include <qqmlintegration.h>
 #include <qtmetamacros.h>
 
-#include "super_drag.hpp"
 
 namespace qs::windows {
 

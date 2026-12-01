@@ -135,6 +135,29 @@ void WmMirror::stackPanel(const QCborMap& panel) {
 	this->send(command);
 }
 
+void WmMirror::watchSettings(const QString& group) {
+	this->send({{QStringLiteral("t"), QStringLiteral("watchSettings")}, {QStringLiteral("g"), group}});
+}
+
+void WmMirror::configure(const QString& key, const QVariant& value) {
+	this->send({
+	    {QStringLiteral("t"), QStringLiteral("configure")},
+	    {QStringLiteral("k"), key},
+	    {QStringLiteral("v"), QCborValue::fromVariant(value)},
+	});
+}
+
+void WmMirror::relayout() { this->send({{QStringLiteral("t"), QStringLiteral("relayout")}}); }
+
+void WmMirror::expectBarSpace(const QString& screenName, bool top, int reserved) {
+	this->send({
+	    {QStringLiteral("t"), QStringLiteral("expectBarSpace")},
+	    {QStringLiteral("screen"), screenName},
+	    {QStringLiteral("top"), top},
+	    {QStringLiteral("reserved"), reserved},
+	});
+}
+
 void WmMirror::setFullscreenAppActive(bool active) {
 	this->send({{QStringLiteral("t"), QStringLiteral("fullscreenApp")}, {QStringLiteral("v"), active}});
 }
@@ -198,6 +221,19 @@ void WmMirror::apply(const QCborMap& message) {
 		emit this->windowTilingChanged(this->windowAt(address));
 	} else if (type == QStringLiteral("layout")) {
 		emit this->layoutApplied();
+	} else if (type == QStringLiteral("setting")) {
+		auto key = message.value(QStringLiteral("k")).toString();
+		auto value = message.value(QStringLiteral("v")).toVariant();
+		auto known = this->settings.contains(key);
+		auto differs = !known || this->settings.value(key) != value;
+		this->settings.insert(key, value);
+		if (message.value(QStringLiteral("changed")).toBool() || (known && differs)) emit this->settingChanged(key);
+	} else if (type == QStringLiteral("fullscreenConflict")) {
+		emit this->fullscreenConflict(
+		    message.value(QStringLiteral("app")).toString(),
+		    message.value(QStringLiteral("title")).toString(),
+		    message.value(QStringLiteral("exclusive")).toBool()
+		);
 	} else if (type == QStringLiteral("panelLayer")) {
 		emit this->panelLayerRequested(message.value(QStringLiteral("id")).toInteger());
 	}

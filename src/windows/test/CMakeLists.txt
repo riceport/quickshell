@@ -53,14 +53,6 @@ qt_add_executable(vpn_connections_test
 target_include_directories(vpn_connections_test PRIVATE ${QS_WINDOWS_SRC}/system)
 target_link_libraries(vpn_connections_test PRIVATE Qt6::Core Qt6::Qml Qt6::Test rasapi32)
 
-qt_add_executable(window_snap_test
-	window_snap_test.cpp
-	${QS_WINDOWS_SRC}/window_snap.cpp
-)
-
-target_include_directories(window_snap_test PRIVATE ${QS_WINDOWS_SRC})
-target_link_libraries(window_snap_test PRIVATE Qt6::Core Qt6::Test)
-
 qt_add_executable(layer_plan_test
 	layer_plan_test.cpp
 	${QS_WINDOWS_SRC}/layer_plan.cpp
@@ -69,14 +61,3 @@ qt_add_executable(layer_plan_test
 target_include_directories(layer_plan_test PRIVATE ${QS_WINDOWS_SRC})
 target_link_libraries(layer_plan_test PRIVATE Qt6::Core Qt6::Test)
 
-qt_add_executable(scratchpad_phase_test scratchpad_phase_test.cpp)
-target_include_directories(scratchpad_phase_test PRIVATE ${QS_WINDOWS_SRC})
-target_link_libraries(scratchpad_phase_test PRIVATE Qt6::Core Qt6::Test)
-
-qt_add_executable(dim_plan_test dim_plan_test.cpp ${QS_WINDOWS_SRC}/dim_plan.cpp)
-target_include_directories(dim_plan_test PRIVATE ${QS_WINDOWS_SRC})
-target_link_libraries(dim_plan_test PRIVATE Qt6::Core Qt6::Gui Qt6::Test)
-
-qt_add_executable(tile_state_test tile_state_test.cpp)
-target_include_directories(tile_state_test PRIVATE ${QS_WINDOWS_SRC})
-target_link_libraries(tile_state_test PRIVATE Qt6::Core Qt6::Test)

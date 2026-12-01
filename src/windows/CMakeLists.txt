@@ -35,8 +35,6 @@ qt_add_library(quickshell-windows STATIC
 	kill_mode.cpp
 	screen_zoom.cpp
 	cursor_image.cpp
-	dim_plan.cpp
-	window_snap.cpp
 	layer_order.cpp
 	layer_plan.cpp
 	scratchpad.cpp
@@ -204,7 +202,7 @@ target_compile_definitions(quickshell-window-helper PRIVATE UNICODE _UNICODE WIN
 target_link_libraries(quickshell-window-helper PRIVATE advapi32 user32 ole32)
 
 target_link_libraries(quickshell-windows PRIVATE
-	Riceport::WindowLayout
+	Riceport::WindowManager
 	Qt::Quick
 	Qt::QuickPrivate
 	Qt::Network

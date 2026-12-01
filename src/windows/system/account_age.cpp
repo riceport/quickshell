@@ -17,7 +17,7 @@
 #include <winrt/Windows.System.h>
 
 #include "../../core/logcat.hpp"
-#include "../startup.hpp"
+#include "startup.hpp"
 
 namespace qs::windows::sys {
 

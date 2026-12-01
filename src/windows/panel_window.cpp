@@ -50,7 +50,7 @@
 #include "input_mask.hpp"
 #include "panel_animation.hpp"
 #include "panel_effects.hpp"
-#include "startup.hpp"
+#include "startup_gate.hpp"
 #include "tiling.hpp"
 #include "util.hpp"
 #include "virtual_desktops.hpp"

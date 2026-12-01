@@ -17,7 +17,7 @@
 
 #include "../../core/backgroundpool.hpp"
 #include "../../core/logcat.hpp"
-#include "../startup.hpp"
+#include "startup.hpp"
 #include "network.hpp"
 
 namespace qs::windows::sys {

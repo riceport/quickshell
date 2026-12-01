@@ -13,7 +13,7 @@ set_target_properties(riceport-wm riceport-window-helper PROPERTIES RUNTIME_OUTP
 install(TARGETS riceport-wm RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 qt_add_library(quickshell-windows STATIC
-	startup.cpp
+	startup_gate.cpp
 	appbar.cpp
 	input_mask.cpp
 	focus_on_activate.cpp

@@ -1,18 +1,16 @@
 #pragma once
 
-#include <functional>
-
 #include <qobject.h>
 #include <qqmlintegration.h>
 #include <qtmetamacros.h>
+
+#include "startup.hpp"
 
 class QQuickWindow;
 
 namespace qs::windows::startup {
 
-void afterFirstFrame(QObject* context, std::function<void()> callback);
 void watchWindow(QQuickWindow* window);
-[[nodiscard]] bool settled();
 
 } // namespace qs::windows::startup
 

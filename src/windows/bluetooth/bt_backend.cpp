@@ -10,7 +10,7 @@
 #include <qthread.h>
 #include <qtypes.h>
 
-#include "../startup.hpp"
+#include "startup.hpp"
 #include "bt_worker.hpp"
 
 namespace qs::bluetooth {

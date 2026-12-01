@@ -24,7 +24,7 @@
 #include <initguid.h>
 #include <functiondiscoverykeys_devpkey.h>
 
-#include "../../startup.hpp"
+#include "startup.hpp"
 #include "com_util.hpp"
 #include "pipewire.hpp"
 #include "policy_config.hpp"

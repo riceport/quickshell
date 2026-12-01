@@ -8,7 +8,7 @@
 #include <qthread.h>
 #include <qtypes.h>
 
-#include "../../startup.hpp"
+#include "startup.hpp"
 #include "gsmtc_worker.hpp"
 #include "mpris.hpp"
 

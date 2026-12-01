@@ -35,7 +35,7 @@
 #include <qtimer.h>
 
 #include "../../core/logcat.hpp"
-#include "../startup.hpp"
+#include "startup.hpp"
 #include "util.hpp"
 #include "gamma.hpp"
 

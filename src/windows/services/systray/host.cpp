@@ -21,7 +21,7 @@
 #include <quuid.h>
 
 #include "../../../core/logcat.hpp"
-#include "../../startup.hpp"
+#include "startup.hpp"
 #include "hook.hpp"
 #include "item.hpp"
 

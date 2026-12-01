@@ -430,7 +430,6 @@ void TaskbarManager::enable() {
 }
 
 void TaskbarManager::restoreLegacyAutoHide() {
-	// Restore only settings previously changed by an older Riceport build.
 	if (!autoHideOwned() || explorerTaskbarWindow() == nullptr) return;
 	if ((appBarState() & ABS_AUTOHIDE) != 0) setAutoHide(false);
 	if ((appBarState() & ABS_AUTOHIDE) != 0) return;

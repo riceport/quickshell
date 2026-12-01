@@ -538,8 +538,6 @@ static void markNoMinimum(HWND hwnd, const QRect& raw) {
 	elevated::setProp(hwnd, NO_MINIMUM_PROP, reinterpret_cast<HANDLE>(1)); // NOLINT(performance-no-int-to-ptr)
 	elevated::setProp(hwnd, L"qs.tw", reinterpret_cast<HANDLE>(static_cast<INT_PTR>(width)));  // NOLINT(performance-no-int-to-ptr)
 	elevated::setProp(hwnd, L"qs.th", reinterpret_cast<HANDLE>(static_cast<INT_PTR>(height))); // NOLINT(performance-no-int-to-ptr)
-	// An oversized window can retain its native size while its target tile
-	// changes. Force DWM to re-evaluate the clip even when no resize occurs.
 	if ((previousWidth != width || previousHeight != height) && GetPropW(hwnd, CLIPPED_PROP))
 		refreshDwmClip(hwnd);
 }
@@ -753,8 +751,6 @@ void TilingManager::placeMoving(Managed& m, const Layout* layout, const QRect& t
 }
 
 bool TilingManager::canAnimate(const Managed& m, const Layout* layout, const QRect& tile) const {
-	// This native fallback is only for a transition already reserved by DComp.
-	// Otherwise Windhawk owns the move, including a failed/unavailable DComp route.
 	if (!DwindleScene::enabled() || !m.fullscreenToggled
 	    || !this->dwindleRouteMonitors.contains(monitorForScreen(layout->screen))) return false;
 	if (m.dropped) return this->mAnimateMoves && !m.offscreen && IsWindowVisible(m.window->hwnd()) && !IsIconic(m.window->hwnd());
@@ -1474,8 +1470,6 @@ void TilingManager::unmanage(TrackedWindow* window) {
 		}
 	}
 	this->takeOut(iter->second);
-	// A window hidden to the tray keeps existing; it shouldn't stay above everything because
-	// it floated here, or it would come back as an always-on-top window the next time.
 	if (IsWindow(hwnd) && !IsWindowVisible(hwnd)) lowerFloat(hwnd);
 	if (IsWindow(hwnd)) clearNoMinimum(hwnd);
 	if (closing) this->syncTimer.start(0);
@@ -2478,7 +2472,6 @@ bool TilingManager::openFloat(Managed& m) {
 	if (raw.isEmpty()) return false;
 	const auto rects = monitorRects(monitorForScreen(home->screen));
 	if (rects.valid) {
-		// A window back from the tray returns where it was; a new one opens centered.
 		if (!reshown) raw.moveCenter(rects.work.center());
 		raw = clampInto(raw, rects.work);
 	}

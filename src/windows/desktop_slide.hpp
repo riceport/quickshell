@@ -108,7 +108,6 @@ private:
 
 	std::mutex mutex;
 	QList<Thumb> thumbs;
-	// Special's windows leaving downward over the slide, as Hyprland's specialWorkspaceOut.
 	QList<Thumb> specialThumbs;
 	std::chrono::steady_clock::time_point specialStart;
 	QHash<qsizetype, int> bases;

@@ -221,7 +221,6 @@ void setParkNewWindows(bool park);
 void claimEarlyPark(HWND hwnd);
 QRect takeEarlyPark(HWND hwnd);
 bool isEarlyParked(HWND hwnd);
-/// Whether this early park is a hidden window shown again (not a new one); clears it.
 bool takeReshown(HWND hwnd);
 [[nodiscard]] bool parkedAtOpen(HWND hwnd);
 void releaseEarlyPark(HWND hwnd);

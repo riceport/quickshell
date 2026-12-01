@@ -393,7 +393,6 @@ struct Tile: AnimatedFrame {
 	ComPtr<IDCompositionVisual> placeholder;
 	ComPtr<IDCompositionVisual> closeSource;
 	qint64 closeSourceUntil = 0;
-	// Shows the picture taken when this window was hidden, until the window takes its place.
 	ComPtr<IDCompositionVisual> hiddenSource;
 	ComPtr<IDCompositionVisual> retained;
 	QSize retainedSize;
@@ -471,9 +470,6 @@ struct CachedCloseFrame {
 	CloseFrame frame;
 };
 
-// The last close picture of windows that were hidden rather than destroyed (closed to the
-// tray). Chromium apps paint nothing while their window is off screen, so when one is shown
-// again its opening animation shows this picture instead of an empty tile.
 constexpr std::size_t MaxHiddenFrames = 6;
 std::vector<std::pair<HWND, CachedCloseFrame>> gHiddenFrames; // NOLINT
 
@@ -1887,9 +1883,6 @@ void Scene::refresh() {
 	}
 	if (!this->released && this->occlusionStarted != 0) {
 		if (this->occludingTiles().isEmpty()) {
-			// The covering windows have finished parking. Don't abort the scene
-			// after the grace period: let the normal reflow/close animation settle.
-			// This matters for special, whose windows start in the topmost band.
 			this->occlusionStarted = 0;
 			for (auto& [hwnd, tile]: this->tiles) tile->occlusionRequested = 0;
 		} else if (static_cast<double>(now - this->occlusionStarted) / frequency() > OcclusionStageLimit) {
@@ -1996,7 +1989,6 @@ void Scene::refresh() {
 void Scene::release() {
 	if (this->released) return;
 	this->released = true;
-	// The real windows take over now; a hidden window shown again paints once it is on screen.
 	for (auto& [hwnd, tile]: this->tiles) tile->hiddenSource.Reset();
 	this->occlusionStarted = 0;
 	for (auto& [hwnd, tile]: this->tiles) tile->occlusionRequested = 0;
@@ -2137,8 +2129,6 @@ void Scene::hide() {
 	if (this->host != nullptr) DestroyWindow(this->host);
 	this->host = nullptr;
 	this->backdropWindow = nullptr;
-	// This is later than release(): the DComp overlay is no longer able to
-	// compete with a native DWM transform when we return window ownership.
 	if (hadHost && hiddenCallback()) hiddenCallback()(this->monitor);
 }
 

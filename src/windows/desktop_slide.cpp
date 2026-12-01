@@ -53,7 +53,6 @@ constexpr double CURVE_X1 = 0.1;
 constexpr double CURVE_Y1 = 1.0;
 constexpr double CURVE_X2 = 0.0;
 constexpr double CURVE_Y2 = 1.0;
-// end-4's specialWorkspaceOut: 120 ms, emphasizedAccel, sliding down a whole monitor.
 constexpr double SPECIAL_OUT_MS = 120;
 
 double bezier(double a, double b, double t) {
@@ -953,8 +952,6 @@ void DesktopSlide::refreshDestination() {
 	qCDebug(logSlide) << "Refreshed desktop slide after destination layout" << this->target;
 }
 
-// Special hides at once when a switch is asked for (its windows are pinned to every desktop and
-// would otherwise ride along); the slide draws them leaving instead, above the desktops.
 void DesktopSlide::addSpecial() {
 	auto* pad = Scratchpad::instance();
 	auto* tracker = WindowTracker::instance();
@@ -989,7 +986,6 @@ void DesktopSlide::addSpecial() {
 
 void DesktopSlide::layoutSpecial() {
 	if (this->specialThumbs.isEmpty()) return;
-	// Its own clock: the slide restarts its clock whenever it retargets to another desktop.
 	const auto elapsed =
 	    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - this->specialStart).count();
 	const auto viewport = QRect(QPoint(), this->monitor.size());

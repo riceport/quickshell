@@ -314,9 +314,6 @@ int run(bool start, DWORD ownerPid) {
             log(error);
             return 11;
         }
-        // DWM runs with a restricted per-session identity. Rather than letting
-        // it OpenProcess(qsw.exe) or create a kernel event, provide only two
-        // narrowly scoped handles from our already-elevated, validated host.
         Handle owner(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE,
                                  FALSE, ownerPid));
         if (!owner.value || WaitForSingleObject(owner.value, 0) != WAIT_TIMEOUT ||

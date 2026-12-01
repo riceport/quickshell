@@ -924,8 +924,6 @@ void Scratchpad::showDim() {
 }
 
 void Scratchpad::placeDim() {
-	// The whole monitor, like Hyprland's dim_special: the bar stays above it, and the gaps of a
-	// hug or floating bar are dimmed too instead of leaving an undimmed strip around it.
 	auto area = monitorRects(this->mMonitor).monitor;
 	if (this->dim == nullptr || area.isEmpty()) return;
 

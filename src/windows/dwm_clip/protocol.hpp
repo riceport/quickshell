@@ -10,8 +10,6 @@ inline constexpr std::uint32_t MAGIC = 0x5250434c;
 inline constexpr std::uint32_t VERSION = 2;
 inline constexpr wchar_t READY_EVENT[] = L"Local\\RiceportNativeDwmClip";
 
-// Diagnostic failures returned by the DWM entrypoint via the remote thread's exit code.
-// The high half identifies the stage; the low half preserves the Win32 failure code.
 inline constexpr DWORD FAIL_STAGE_MASK = 0xffff0000;
 inline constexpr DWORD FAIL_SESSION = 0x52010000;
 inline constexpr DWORD FAIL_OWNER = 0x52020000;

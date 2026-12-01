@@ -196,8 +196,6 @@ extern "C" __declspec(dllexport) DWORD WINAPI RiceportDwmClipStart(void* argumen
     if (config.magic != MAGIC || config.version != VERSION || !config.ownerPid ||
         !config.ownerHandle || !config.readyEventHandle)
         return ERROR_INVALID_DATA;
-    // The elevated host validates the shell and duplicates these handles into
-    // DWM. DWM's restricted token need not open the user's process or event.
     ScopedHandle owner(reinterpret_cast<HANDLE>(static_cast<std::uintptr_t>(config.ownerHandle)));
     ScopedHandle event(reinterpret_cast<HANDLE>(static_cast<std::uintptr_t>(config.readyEventHandle)));
     DWORD session = MAXDWORD;

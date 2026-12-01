@@ -168,7 +168,6 @@ void ParkHook::shutdown() {
 	gParking.store(false);
 	if (auto set = gSetEnabled.load()) set(FALSE, 0);
 	if (!gHookThread.joinable()) return;
-	// The queue exists by the time the worker publishes its thread ID.
 	while (gThreadId.load() == 0) Sleep(1);
 	PostThreadMessageW(gThreadId.load(), WM_QUIT, 0, 0);
 	gHookThread.join();

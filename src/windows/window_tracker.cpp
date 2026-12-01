@@ -72,9 +72,6 @@ std::atomic<bool> gParkNew = false;                             // NOLINT
 std::mutex gParkMutex;                                          // NOLINT
 std::unordered_map<HWND, std::pair<RECT, qint64>> gEarlyParked; // NOLINT
 std::atomic<int> gEarlyParkCount = 0;                           // NOLINT
-// Windows an app hid (closed to the tray) while they were tracked, moved off screen with the
-// rect they had. Showing one again goes through the early park like a new window, so it opens
-// with the animation instead of appearing at once where it was hidden.
 std::unordered_map<HWND, RECT> gHiddenParked; // NOLINT
 std::unordered_set<HWND> gReshown;              // NOLINT
 std::unordered_set<HWND> gParkedAtOpen;         // NOLINT
@@ -211,7 +208,6 @@ void CALLBACK queueEvent(
 			}
 		}
 		if (putBackRect) putBack(hwnd, *putBackRect);
-		// Apps often move the window back to where they want it right before showing it.
 		RECT now {};
 		if (repark && GetWindowRect(hwnd, &now) && now.top < parkedTop() - 50) {
 			elevated::setWindowPos(
@@ -736,9 +732,6 @@ WindowTracker::WindowTracker() {
 
 WindowTracker::~WindowTracker() = default;
 
-// A hidden window parked by a previous run that ended without putting it back (a crash or a
-// killed process) would show off screen the next time its app shows it. Parked windows sit
-// exactly at parkedTop(), so bring those back onto the main monitor.
 static void recoverParkedWindows() {
 	EnumWindows(
 	    [](HWND hwnd, LPARAM) -> BOOL {
@@ -1099,8 +1092,6 @@ void WindowTracker::removeWindow(TrackedWindow* window) {
 
 	auto* hidden = window->hwnd();
 	if (gParkNew.load() && IsWindow(hidden) && !IsWindowVisible(hidden)) {
-		// Wait for the close animation to capture the window, and for tiling to take back its
-		// always-on-top mark if it floated, before moving it.
 		QTimer::singleShot(HIDDEN_PARK_DELAY_MS, this, [this, hidden]() {
 			if (!gParkNew.load() || this->byHwnd.contains(hidden) || !IsWindow(hidden) || IsWindowVisible(hidden)
 			    || !coversEarly(hidden))

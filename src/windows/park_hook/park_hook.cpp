@@ -129,8 +129,6 @@ HDWP WINAPI hookDeferWindowPos(HDWP batch, HWND hwnd, HWND after, int x, int y, 
 	return gDeferWindowPos(batch, hwnd, after, x, y, cx, cy, flags);
 }
 
-// Every injected process owns a *releasable* reference for as long as its
-// MinHook detours exist. Pinning the DLL made old builds impossible to unload.
 DWORD WINAPI superviseHooks(void* parameter) {
 	auto* self = static_cast<HMODULE>(parameter);
 	const DWORD shellPid = gShellPid;
@@ -142,7 +140,6 @@ DWORD WINAPI superviseHooks(void* parameter) {
 		if (shell != nullptr) {
 			if (WaitForSingleObject(shell, 100) != WAIT_TIMEOUT) break;
 		} else {
-			// A shell that no longer exists must not leave live detours behind.
 			auto* probe = OpenProcess(SYNCHRONIZE, FALSE, shellPid);
 			if (probe == nullptr) break;
 			shell = probe;

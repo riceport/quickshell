@@ -23,8 +23,6 @@ int main() {
     if (clippedOverflow(100, 200, 8) != 8) return 6;
     if (clippedOverflow(200, 100, 20) != 100) return 7;
 
-    // A native clip must never apply a stale per-window trim to a normal
-    // (floating, maximized or exited) window that is no longer tiled.
     const RECT full {7, 0, 958, 1030};
     const auto normal = clipManagedTile(full, true, 965, 1037, 965, 1037, 0, 0);
     if (normal.left != full.left || normal.right != full.right || normal.bottom != full.bottom) return 11;

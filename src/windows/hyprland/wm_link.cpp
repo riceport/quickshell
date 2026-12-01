@@ -21,6 +21,7 @@ namespace {
 
 constexpr size_t MAX_QUEUED_EVENTS = 4096;
 constexpr DWORD RECONNECT_MS = 2000;
+constexpr ULONGLONG LAUNCH_INTERVAL_MS = 30000;
 
 std::mutex queueMutex;
 std::condition_variable queueReady;
@@ -60,6 +61,37 @@ bool writeAll(HANDLE pipe, const QByteArray& data) {
 	return true;
 }
 
+void launchManager() {
+	std::wstring path(MAX_PATH, L'\0');
+	for (;;) {
+		auto length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+		if (length == 0) return;
+		if (length < path.size()) {
+			path.resize(length);
+			break;
+		}
+		path.resize(path.size() * 2);
+	}
+	auto slash = path.find_last_of(L"\\/");
+	if (slash == std::wstring::npos) return;
+	path.resize(slash + 1);
+	path += L"riceport-wm.exe";
+	if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) return;
+
+	auto command = L"\"" + path + L"\"";
+	STARTUPINFOW startup {};
+	startup.cb = sizeof(startup);
+	PROCESS_INFORMATION process {};
+	auto launched = CreateProcessW(path.c_str(), command.data(), nullptr, nullptr, FALSE,
+	                               CREATE_BREAKAWAY_FROM_JOB, nullptr, nullptr, &startup, &process);
+	if (!launched)
+		launched = CreateProcessW(path.c_str(), command.data(), nullptr, nullptr, FALSE, 0, nullptr,
+		                          nullptr, &startup, &process);
+	if (!launched) return;
+	CloseHandle(process.hThread);
+	CloseHandle(process.hProcess);
+}
+
 void markBroken() {
 	{
 		std::lock_guard lock(queueMutex);
@@ -94,9 +126,17 @@ void WmLink::publish(const QByteArray& name, const QByteArray& data) {
 
 void WmLink::run() {
 	const auto base = pipeBase();
+	ULONGLONG lastLaunch = 0;
+	bool launchedOnce = false;
 	for (;;) {
 		auto* output = CreateFileW((base + L".provider").c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
 		if (output == INVALID_HANDLE_VALUE) {
+			const auto now = GetTickCount64();
+			if (GetLastError() == ERROR_FILE_NOT_FOUND && (!launchedOnce || now - lastLaunch >= LAUNCH_INTERVAL_MS)) {
+				launchedOnce = true;
+				lastLaunch = now;
+				launchManager();
+			}
 			Sleep(RECONNECT_MS);
 			continue;
 		}

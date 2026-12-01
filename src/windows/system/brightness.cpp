@@ -15,7 +15,6 @@
 
 #include <lowlevelmonitorconfigurationapi.h>
 #include <ntddvdeo.h>
-#include <physicalmonitorenumerationapi.h>
 #include <oleauto.h>
 #include <wbemidl.h>
 #include <wrl/client.h>
@@ -38,6 +37,7 @@
 #include "startup.hpp"
 #include "util.hpp"
 #include "gamma.hpp"
+#include "physical_monitors.hpp"
 
 using Microsoft::WRL::ComPtr;
 
@@ -100,46 +100,6 @@ QString win32Text(DWORD error) {
 QString percentText(qreal value) {
 	return QStringLiteral("%1%").arg(std::lround(value * 100.0));
 }
-
-struct PhysicalMonitors {
-	explicit PhysicalMonitors(HMONITOR hMonitor) {
-		if (hMonitor == nullptr) {
-			this->error = ERROR_INVALID_HANDLE;
-			return;
-		}
-
-		DWORD count = 0;
-		if (!GetNumberOfPhysicalMonitorsFromHMONITOR(hMonitor, &count)) {
-			this->error = GetLastError();
-			return;
-		}
-
-		if (count == 0) {
-			this->error = ERROR_NOT_FOUND;
-			return;
-		}
-
-		this->monitors.resize(count);
-		if (!GetPhysicalMonitorsFromHMONITOR(hMonitor, count, this->monitors.data())) {
-			this->error = GetLastError();
-			this->monitors.clear();
-		}
-	}
-
-	~PhysicalMonitors() {
-		if (!this->monitors.empty()) {
-			DestroyPhysicalMonitors(static_cast<DWORD>(this->monitors.size()), this->monitors.data());
-		}
-	}
-
-	PhysicalMonitors(const PhysicalMonitors&) = delete;
-	PhysicalMonitors(PhysicalMonitors&&) = delete;
-	PhysicalMonitors& operator=(const PhysicalMonitors&) = delete;
-	PhysicalMonitors& operator=(PhysicalMonitors&&) = delete;
-
-	std::vector<PHYSICAL_MONITOR> monitors;
-	DWORD error = ERROR_SUCCESS;
-};
 
 bool ddcQuery(HMONITOR hMonitor, qreal& outBrightness, DWORD& outError) {
 	PhysicalMonitors physical(hMonitor);

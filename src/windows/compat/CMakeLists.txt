@@ -21,3 +21,11 @@ add_custom_command(TARGET cliphist POST_BUILD
 	COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:cliphist>" "${CMAKE_BINARY_DIR}/wl-copy.exe"
 	COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:cliphist>" "${CMAKE_BINARY_DIR}/wl-paste.exe"
 )
+
+qt_add_executable(ddcutil ddcutil.cpp)
+set_target_properties(ddcutil PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+target_compile_features(ddcutil PRIVATE cxx_std_20)
+target_link_libraries(ddcutil PRIVATE Qt::Gui Riceport::WindowPlatform dxva2)
+add_custom_command(TARGET ddcutil POST_BUILD
+	COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:ddcutil>" "${CMAKE_BINARY_DIR}/brightnessctl.exe"
+)

@@ -1,8 +1,10 @@
 #include "connection.hpp"
 
+#include <cmath>
 #include <utility>
 
 #include <qcbormap.h>
+#include <qguiapplication.h>
 #include <qjsonarray.h>
 #include <qjsondocument.h>
 #include <qjsonobject.h>
@@ -232,6 +234,18 @@ QByteArray HyprlandIpc::request(const QString& text, bool inheritedJson) {
 	}
 	if (command == "reload") return this->mTracker->hyprQuery({{QStringLiteral("t"), command}});
 	if (command == "hyprsunset") return sunset(args);
+	if (command == "riceport-brightness") {
+		auto* monitor = this->bFocusedMonitor.value();
+		auto* screen = monitor != nullptr ? monitor->screen() : QGuiApplication::primaryScreen();
+		if (!screen) return "could not find a display";
+		auto* gamma = qs::windows::sys::GammaController::instance();
+		if (args == "get") return QByteArray::number(std::lround(gamma->brightness(screen->name()) * 100.0));
+		bool numeric = false;
+		const auto percent = args.toInt(&numeric);
+		if (!numeric || percent < 1 || percent > 100) return "invalid brightness value";
+		gamma->setBrightness(screen->name(), percent / 100.0);
+		return "ok";
+	}
 	if (command == "binds" || command == "workspacerules" || command == "globalshortcuts" || command == "animations") {
 		return json ? QByteArray("[]") : QByteArray();
 	}

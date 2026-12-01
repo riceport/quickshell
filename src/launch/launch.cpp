@@ -209,7 +209,9 @@ int launch(const LaunchArgs& args, char** argv) {
 	pragmas.dropExpensiveFonts |= qEnvironmentVariableIntValue("QS_DROP_EXPENSIVE_FONTS") == 1;
 
 #ifdef _WIN32
-	if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORM")) {
+	if (!qEnvironmentVariable("QT_QPA_PLATFORM").split(';').contains(QStringLiteral("windows"), Qt::CaseInsensitive)
+	    && !qEnvironmentVariable("QT_QPA_PLATFORM").startsWith(QStringLiteral("windows:")))
+	{
 		qputenv("QT_QPA_PLATFORM", "windows:fontengine=freetype");
 	}
 

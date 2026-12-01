@@ -1,6 +1,7 @@
 #include <qcoreapplication.h>
 #include <qdir.h>
 #include <qdiriterator.h>
+#include <qfileinfo.h>
 #include <qelapsedtimer.h>
 #include <qevent.h>
 #include <qfont.h>
@@ -17,6 +18,7 @@
 #include <qstring.h>
 #include <qtimer.h>
 
+#include "../core/instanceinfo.hpp"
 #include "../core/logcat.hpp"
 #include "../core/plugin.hpp"
 #include "../window/popupwindow.hpp"
@@ -24,6 +26,7 @@
 #include "appbar.hpp"
 #include "desktopentry_backend.hpp"
 #include "input_mask.hpp"
+#include "lua_config.hpp"
 #include "panel_window.hpp"
 #include "shell_bridge_impl.hpp"
 #include "util.hpp"
@@ -175,6 +178,11 @@ class WindowsPlugin: public QsEnginePlugin {
 
 	void init() override {
 		qs::windows::installShellBridge();
+		const auto shellDir = QFileInfo(InstanceInfo::CURRENT.configPath).absolutePath();
+		if (!QFileInfo::exists(shellDir + QStringLiteral("/defaults/windows/keybinds.json"))) {
+			auto* hyprland = qs::windows::LuaConfig::instance();
+			if (hyprland->load()) QTimer::singleShot(0, QCoreApplication::instance(), [hyprland] { hyprland->start(); });
+		}
 		qs::windows::optOutOfProcessPowerThrottling();
 		qs::windows::WinAppBar::removeStale();
 		qs::windows::installAnimationTiming();

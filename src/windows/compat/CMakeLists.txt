@@ -9,3 +9,5 @@ set_target_properties(xdg-open PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINA
 target_compile_features(xdg-open PRIVATE cxx_std_20)
 target_compile_definitions(xdg-open PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_link_libraries(xdg-open PRIVATE shell32 shlwapi)
+
+configure_file(matugen "${CMAKE_BINARY_DIR}/matugen" @ONLY NEWLINE_STYLE UNIX)

@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+for option in "$@"; do
+    case "$option" in
+        -c|-c?*|--config|--config=*) exec matugen.exe "$@" ;;
+        --) break ;;
+    esac
+done
+config="${XDG_CONFIG_HOME:-$HOME/.config}/matugen/config.toml"
+if [[ -f "$config" ]]; then
+    exec matugen.exe --config "$config" "$@"
+fi
+exec matugen.exe "$@"

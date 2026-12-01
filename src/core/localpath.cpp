@@ -24,6 +24,9 @@
 #include <netioapi.h>
 #include <psapi.h>
 #include <winternl.h>
+
+#include "instanceinfo.hpp"
+#include "linuxprofile.hpp"
 #endif
 
 namespace qs {
@@ -253,6 +256,8 @@ QHash<QString, QString> linuxVariables() {
 		if (QFileInfo::exists(linuxRoot() + venv + QStringLiteral("/bin/activate"))) {
 			result.insert(QStringLiteral("ILLOGICAL_IMPULSE_VIRTUAL_ENV"), venv);
 		}
+		const auto profile = linuxProfilePaths(linuxRoot(), InstanceInfo::CURRENT.configPath);
+		for (auto it = profile.cbegin(); it != profile.cend(); ++it) result.insert(it.key(), it.value());
 		return result;
 	}();
 	return variables;
@@ -307,6 +312,10 @@ bool isNativeProgram(const QString& path) {
 } // namespace
 
 void resolveLinuxCommand(QString& program, QStringList& arguments, const QProcessEnvironment& env) {
+	for (auto& argument: arguments) {
+		if (argument.size() >= 4 && argument[0] == '/' && isDriveLetter(argument[1])
+		    && argument[2] == ':' && argument[3] == '/') argument.remove(0, 1);
+	}
 	if (auto found = findProgram(program, env); !found.isEmpty()) {
 		program = found;
 		return;

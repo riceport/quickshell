@@ -130,6 +130,8 @@ public:
 	void configure(const QString& key, const QVariant& value);
 	void relayout();
 	void expectBarSpace(const QString& screenName, bool top, int reserved);
+	void setTouchpadFingers(bool four, bool three);
+	void simulateSwipe(double distance, int durationMs);
 
 signals:
 	void windowAdded(MirrorWindow* window);
@@ -146,6 +148,8 @@ signals:
 	void layoutApplied();
 	void panelLayerRequested(qint64 id);
 	void settingChanged(const QString& key);
+	void verticalSwiped();
+	void pinched();
 	void fullscreenConflict(const QString& appId, const QString& title, bool exclusive);
 
 private:

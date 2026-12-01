@@ -36,7 +36,6 @@ qt_add_library(quickshell-windows STATIC
 	cursor_image.cpp
 	system_swipe.cpp
 	touchpad_gestures.cpp
-	touchpad_reader.cpp
 	native_corners.cpp
 	super_drag_qml.cpp
 	taskbar.cpp

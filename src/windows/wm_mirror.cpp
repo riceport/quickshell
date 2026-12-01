@@ -158,6 +158,18 @@ void WmMirror::expectBarSpace(const QString& screenName, bool top, int reserved)
 	});
 }
 
+void WmMirror::setTouchpadFingers(bool four, bool three) {
+	this->send({{QStringLiteral("t"), QStringLiteral("touchpad")}, {QStringLiteral("four"), four}, {QStringLiteral("three"), three}});
+}
+
+void WmMirror::simulateSwipe(double distance, int durationMs) {
+	this->send({
+	    {QStringLiteral("t"), QStringLiteral("simulateSwipe")},
+	    {QStringLiteral("distance"), distance},
+	    {QStringLiteral("ms"), durationMs},
+	});
+}
+
 void WmMirror::setFullscreenAppActive(bool active) {
 	this->send({{QStringLiteral("t"), QStringLiteral("fullscreenApp")}, {QStringLiteral("v"), active}});
 }
@@ -234,6 +246,10 @@ void WmMirror::apply(const QCborMap& message) {
 		    message.value(QStringLiteral("title")).toString(),
 		    message.value(QStringLiteral("exclusive")).toBool()
 		);
+	} else if (type == QStringLiteral("verticalSwiped")) {
+		emit this->verticalSwiped();
+	} else if (type == QStringLiteral("pinched")) {
+		emit this->pinched();
 	} else if (type == QStringLiteral("panelLayer")) {
 		emit this->panelLayerRequested(message.value(QStringLiteral("id")).toInteger());
 	}

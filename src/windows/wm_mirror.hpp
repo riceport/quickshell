@@ -131,6 +131,7 @@ public:
 	void relayout();
 	void mouseHookInstalled();
 	void dispatch(const QString& request);
+	[[nodiscard]] QByteArray hyprQuery(const QCborMap& request);
 	void expectBarSpace(const QString& screenName, bool top, int reserved);
 	void setTouchpadFingers(bool four, bool three);
 	void simulateSwipe(double distance, int durationMs);

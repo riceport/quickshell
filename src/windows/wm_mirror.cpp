@@ -105,6 +105,10 @@ WmMirror::WmMirror() {
 
 void WmMirror::send(const QCborMap& command) { StateLink::instance()->handle(command); }
 
+QByteArray WmMirror::hyprQuery(const QCborMap& request) {
+	return StateLink::instance()->query(request);
+}
+
 void WmMirror::workAreaChanged(bool evenWhenTilingOff) {
 	this->send({{QStringLiteral("t"), QStringLiteral("workArea")}, {QStringLiteral("off"), evenWhenTilingOff}});
 }

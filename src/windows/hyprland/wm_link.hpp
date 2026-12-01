@@ -1,7 +1,10 @@
 #pragma once
 
+#include <functional>
+
 #include <qbytearray.h>
 #include <qobject.h>
+#include <qstring.h>
 
 namespace qs::hyprland::ipc {
 
@@ -13,11 +16,12 @@ public:
 
 	void start();
 	void publish(const QByteArray& name, const QByteArray& data);
-
-signals:
-	void dispatchRequested(const QString& request);
+	void setRequestHandler(std::function<QByteArray(const QString&)> handler);
 
 private:
+	QByteArray answer(const QString& request);
+	std::function<QByteArray(const QString&)> handler;
+
 	WmLink() = default;
 	void run();
 };

@@ -88,6 +88,11 @@ KeyboardLayoutWatcher::KeyboardLayoutWatcher(QObject* parent): QObject(parent) {
 	if (this->mLayouts.size() > 1) this->pollTimer.start();
 }
 
+QString KeyboardLayoutWatcher::currentName() const {
+	auto* layout = this->current();
+	return displayNameForLocale(localeNameFromHkl(layout == nullptr ? GetKeyboardLayout(0) : layout));
+}
+
 void KeyboardLayoutWatcher::check() {
 	auto layouts = installedLayouts();
 

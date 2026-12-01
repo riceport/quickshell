@@ -1,5 +1,6 @@
 qt_add_library(quickshell-windows-hyprland STATIC
 	connection.cpp
+	requests.cpp
 	monitor.cpp
 	workspace.cpp
 	hyprland_toplevel.cpp
@@ -21,7 +22,7 @@ qs_add_module_deps_light(quickshell-windows-hyprland Quickshell Quickshell.Wayla
 install_qml_module(quickshell-windows-hyprland)
 
 target_link_libraries(quickshell-windows-hyprland PRIVATE
-	Qt::Quick quickshell-core quickshell-windows quickshell-windows-wayland user32 shell32 advapi32
+	Qt::Quick quickshell-build quickshell-core quickshell-windows quickshell-windows-wayland user32 shell32 advapi32
 )
 
 qs_module_pch(quickshell-windows-hyprland SET large)

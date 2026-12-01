@@ -92,6 +92,32 @@ void launchManager() {
 	CloseHandle(process.hProcess);
 }
 
+QByteArray escapeLine(const QByteArray& text) {
+	QByteArray out;
+	out.reserve(text.size());
+	for (auto c: text) {
+		if (c == '\\') out += "\\\\";
+		else if (c == '\n') out += "\\n";
+		else if (c == '\r') out += "\\r";
+		else out += c;
+	}
+	return out;
+}
+
+std::string unescapeLine(const std::string& text) {
+	std::string out;
+	out.reserve(text.size());
+	for (size_t i = 0; i < text.size(); i++) {
+		if (text[i] != '\\' || i + 1 == text.size()) {
+			out += text[i];
+			continue;
+		}
+		auto next = text[++i];
+		out += next == 'n' ? '\n' : next == 'r' ? '\r' : next;
+	}
+	return out;
+}
+
 void markBroken() {
 	{
 		std::lock_guard lock(queueMutex);
@@ -110,6 +136,14 @@ WmLink* WmLink::instance() {
 void WmLink::start() {
 	static std::once_flag started;
 	std::call_once(started, [this] { std::thread([this] { this->run(); }).detach(); });
+}
+
+void WmLink::setRequestHandler(std::function<QByteArray(const QString&)> handler) {
+	this->handler = std::move(handler);
+}
+
+QByteArray WmLink::answer(const QString& request) {
+	return this->handler ? this->handler(request) : QByteArray("shell not ready");
 }
 
 void WmLink::publish(const QByteArray& name, const QByteArray& data) {
@@ -163,15 +197,20 @@ void WmLink::run() {
 				while ((newline = buffer.find('\n')) != std::string::npos) {
 					const auto line = buffer.substr(0, newline);
 					buffer.erase(0, newline + 1);
-					if (line.size() < 4 || line[0] != 'D' || line[1] != ' ') continue;
+					if (line.size() < 4 || line[0] != 'Q' || line[1] != ' ') continue;
 					const auto space = line.find(' ', 2);
 					if (space == std::string::npos) continue;
 					const auto id = QByteArray::fromStdString(line.substr(2, space - 2));
-					const auto request = QString::fromStdString(line.substr(space + 1));
-					QMetaObject::invokeMethod(this, [this, request] { emit this->dispatchRequested(request); }, Qt::QueuedConnection);
+					const auto request = QString::fromStdString(unescapeLine(line.substr(space + 1)));
+					QByteArray reply;
+					QMetaObject::invokeMethod(
+					    this,
+					    [this, &reply, request] { reply = this->answer(request); },
+					    Qt::BlockingQueuedConnection
+					);
 					{
 						std::lock_guard lock(queueMutex);
-						queue.push_back("R " + id + " ok\n");
+						queue.push_back("R " + id + " " + escapeLine(reply) + "\n");
 					}
 					queueReady.notify_one();
 				}

@@ -28,6 +28,8 @@
 #include <qeasingcurve.h>
 #include <qguiapplication.h>
 #include <qhash.h>
+#include <qjsonarray.h>
+#include <qjsonobject.h>
 #include <qscreen.h>
 #include <qsgrendererinterface.h>
 #include <qtenvironmentvariables.h>
@@ -911,6 +913,38 @@ void WinPanelWindow::updateLayer() {
 	WmMirror::instance()->stackPanel(WinPanelStack::panelInfo(*this));
 
 	InputMaskTracker::instance()->refresh();
+}
+
+QJsonObject WinPanelWindow::ipcLayers() {
+	QHash<QString, QList<QJsonArray>> monitors;
+	for (auto* screen: QGuiApplication::screens()) monitors.insert(screen->name(), QList<QJsonArray>(4));
+
+	for (auto* panel: WinPanelStack::instance()->panels()) {
+		auto* window = panel->window;
+		auto* handle = panel->hwnd();
+		if (window == nullptr || handle == nullptr || !window->isVisible() || window->screen() == nullptr) continue;
+
+		auto monitor = monitors.find(window->screen()->name());
+		if (monitor == monitors.end()) continue;
+		const auto geometry = window->geometry();
+		(*monitor)[static_cast<int>(panel->layer())].append(QJsonObject {
+		    {"address", QStringLiteral("0x") + QString::number(reinterpret_cast<quintptr>(handle), 16)},
+		    {"x", geometry.x()},
+		    {"y", geometry.y()},
+		    {"w", geometry.width()},
+		    {"h", geometry.height()},
+		    {"namespace", panel->bNamespace.value()},
+		    {"pid", static_cast<qint64>(GetCurrentProcessId())},
+		});
+	}
+
+	QJsonObject layers;
+	for (auto it = monitors.cbegin(); it != monitors.cend(); ++it) {
+		QJsonObject levels;
+		for (qsizetype i = 0; i < it.value().size(); ++i) levels.insert(QString::number(i), it.value().at(i));
+		layers.insert(it.key(), QJsonObject {{"levels", levels}});
+	}
+	return layers;
 }
 
 void WinPanelWindow::workAreaPolicyChanged() {

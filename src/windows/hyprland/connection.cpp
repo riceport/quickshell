@@ -117,7 +117,7 @@ HyprlandIpc::HyprlandIpc()
 	qs::windows::setEventPublisher([this](const QByteArray& name, const QByteArray& data) {
 		this->emitEvent(name, data);
 	});
-	QObject::connect(WmLink::instance(), &WmLink::dispatchRequested, this, &HyprlandIpc::dispatch);
+	WmLink::instance()->setRequestHandler([this](const QString& request) { return this->request(request); });
 	WmLink::instance()->start();
 	this->geometryTimer.setSingleShot(true);
 	QObject::connect(&this->geometryTimer, &QTimer::timeout, this, &HyprlandIpc::emitGeometryEvent);

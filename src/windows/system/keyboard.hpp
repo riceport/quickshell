@@ -21,6 +21,7 @@ public:
 	Q_DISABLE_COPY_MOVE(KeyboardLayoutWatcher);
 
 	[[nodiscard]] HKL current() const { return this->mCurrent; }
+	[[nodiscard]] QString currentName() const;
 	[[nodiscard]] const std::vector<HKL>& layouts() const { return this->mLayouts; }
 
 	void check();

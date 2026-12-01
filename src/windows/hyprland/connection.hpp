@@ -142,6 +142,8 @@ private:
 	explicit HyprlandIpc();
 	Q_DISABLE_COPY_MOVE(HyprlandIpc);
 
+	[[nodiscard]] QByteArray request(const QString& text, bool inheritedJson = false);
+
 	void syncMonitors(bool initial);
 	void syncWorkspaces(bool initial);
 	void updateVisibleWorkspaces(bool initial = false);

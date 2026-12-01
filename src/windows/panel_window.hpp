@@ -10,6 +10,7 @@
 #include <qevent.h>
 #include <qhash.h>
 #include <qnamespace.h>
+#include <qjsonobject.h>
 #include <qobject.h>
 #include <qpointer.h>
 #include <qproperty.h>
@@ -92,6 +93,7 @@ class WinPanelWindow: public ProxyWindowBase {
 
 public:
 	static void workAreaPolicyChanged();
+	[[nodiscard]] static QJsonObject ipcLayers();
 
 	explicit WinPanelWindow(QObject* parent = nullptr);
 	~WinPanelWindow() override;

@@ -14,6 +14,7 @@ public:
 	static GammaController* instance();
 
 	void setTemperature(int kelvin);
+	[[nodiscard]] int temperature() const { return this->mKelvin == 0 ? 6500 : this->mKelvin; }
 	void setBrightness(const QString& screenName, qreal brightness);
 	void setDim(const QString& screenName, qreal factor);
 	qreal probeDimFloor(const QString& screenName);

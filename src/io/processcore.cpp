@@ -6,6 +6,7 @@
 #include <qvariant.h>
 
 #include "../core/common.hpp"
+#include "../core/localpath.hpp"
 
 #ifdef _WIN32
 #include <qt_windows.h>
@@ -19,7 +20,11 @@ void setupProcessEnvironment(
     const QHash<QString, QVariant>& envChanges
 ) {
 	const auto& sysenv = qs::Common::INITIAL_ENVIRONMENT;
+#ifdef _WIN32
+	auto env = clear ? QProcessEnvironment() : qs::linuxEnvironment(sysenv);
+#else
 	auto env = clear ? QProcessEnvironment() : sysenv;
+#endif
 
 	for (auto& name: envChanges.keys()) {
 		auto value = envChanges.value(name);

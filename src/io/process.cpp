@@ -188,7 +188,7 @@ void Process::startProcessIfReady() {
 
 	this->targetRunning = false;
 
-	auto& cmd = this->mCommand.first();
+	auto cmd = this->mCommand.first();
 	if (cmd.startsWith("root://")) {
 		cmd = cmd.sliced(7);
 		auto& root = EngineGeneration::findObjectGeneration(this)->rootPath;
@@ -222,6 +222,7 @@ void Process::startProcessIfReady() {
 		args->flags &= ~static_cast<DWORD>(CREATE_NEW_CONSOLE);
 		args->flags |= CREATE_NO_WINDOW;
 	});
+	qs::resolveLinuxCommand(cmd, args, this->process->processEnvironment());
 #endif
 	this->process->start(cmd, args);
 }
@@ -251,12 +252,15 @@ void Process::startDetached() {
 		return;
 	}
 
-	auto& cmd = this->mCommand.first();
+	auto cmd = this->mCommand.first();
 	auto args = this->mCommand.sliced(1);
 
 	QProcess process;
 
 	this->setupEnvironment(&process);
+#ifdef _WIN32
+	qs::resolveLinuxCommand(cmd, args, process.processEnvironment());
+#endif
 	process.setProgram(cmd);
 	process.setArguments(args);
 

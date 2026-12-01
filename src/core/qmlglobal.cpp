@@ -28,6 +28,7 @@
 #include "generation.hpp"
 #include "iconimageprovider.hpp"
 #include "instanceinfo.hpp"
+#include "localpath.hpp"
 #include "paths.hpp"
 #include "qmlscreen.hpp"
 #include "rootwrapper.hpp"
@@ -302,6 +303,12 @@ QString QuickshellGlobal::cachePath(const QString& path) const {
 
 QVariant QuickshellGlobal::env(const QString& variable) { // NOLINT
 	auto vstr = variable.toStdString();
+#ifdef _WIN32
+	if (!qEnvironmentVariableIsSet(vstr.data())) {
+		auto value = qs::linuxEnvironmentValue(variable);
+		if (!value.isEmpty()) return value;
+	}
+#endif
 	if (!qEnvironmentVariableIsSet(vstr.data())) return QVariant::fromValue(nullptr);
 
 	return qEnvironmentVariable(vstr.data());
@@ -317,11 +324,14 @@ void QuickshellGlobal::execDetached(const qs::io::process::ProcessContext& conte
 		return;
 	}
 
-	const auto& cmd = context.command.first();
+	auto cmd = context.command.first();
 	auto args = context.command.sliced(1);
 
 	QProcess process;
 	qs::io::process::setupProcessEnvironment(&process, context.clearEnvironment, context.environment);
+#ifdef _WIN32
+	qs::resolveLinuxCommand(cmd, args, process.processEnvironment());
+#endif
 
 	if (!context.workingDirectory.isEmpty()) {
 		process.setWorkingDirectory(context.workingDirectory);

@@ -7,6 +7,9 @@
 #include <qbytearray.h>
 #include <qdatetime.h>
 #include <qdir.h>
+#include <qfile.h>
+#include <qfileinfo.h>
+#include <qhash.h>
 #include <qlist.h>
 #include <qglobal.h>
 #include <qstandardpaths.h>
@@ -205,6 +208,111 @@ QByteArray loadavg() {
 }
 
 } // namespace
+
+namespace {
+
+QString nativeRoot(const QString& sub) { return QDir::toNativeSeparators(linuxRoot() + sub); }
+
+QString windowsUser() { return qEnvironmentVariable("USERNAME"); }
+
+QHash<QString, QString> linuxVariables() {
+	static const QHash<QString, QString> variables = [] {
+		auto home = QDir::toNativeSeparators(QDir::homePath());
+		auto appData = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+		auto runtime = linuxRoot() + QStringLiteral("/run/user/1000");
+		QDir().mkpath(runtime);
+		QDir().mkpath(linuxRoot() + QStringLiteral("/tmp"));
+		return QHash<QString, QString> {
+		    {QStringLiteral("HOME"), home},
+		    {QStringLiteral("USER"), windowsUser()},
+		    {QStringLiteral("LOGNAME"), windowsUser()},
+		    {QStringLiteral("SHELL"), QStringLiteral("/usr/bin/bash")},
+		    {QStringLiteral("XDG_CONFIG_HOME"), QDir::toNativeSeparators(appData)},
+		    {QStringLiteral("XDG_STATE_HOME"), QDir::toNativeSeparators(QStandardPaths::writableLocation(QStandardPaths::StateLocation))},
+		    {QStringLiteral("XDG_CACHE_HOME"), QDir::toNativeSeparators(QStandardPaths::writableLocation(QStandardPaths::CacheLocation))},
+		    {QStringLiteral("XDG_DATA_HOME"), QDir::toNativeSeparators(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + QStringLiteral("/share"))},
+		    {QStringLiteral("XDG_RUNTIME_DIR"), QDir::toNativeSeparators(runtime)},
+		    {QStringLiteral("XDG_CURRENT_DESKTOP"), QStringLiteral("Hyprland")},
+		    {QStringLiteral("XDG_SESSION_DESKTOP"), QStringLiteral("Hyprland")},
+		    {QStringLiteral("XDG_SESSION_TYPE"), QStringLiteral("wayland")},
+		    {QStringLiteral("WAYLAND_DISPLAY"), QStringLiteral("wayland-1")},
+		    {QStringLiteral("HYPRLAND_INSTANCE_SIGNATURE"), QStringLiteral("riceport")},
+		};
+	}();
+	return variables;
+}
+
+QStringList linuxPathDirectories() {
+	return {nativeRoot(QStringLiteral("/riceport/bin")), nativeRoot(QStringLiteral("/usr/bin")), nativeRoot(QStringLiteral("/ucrt64/bin"))};
+}
+
+} // namespace
+
+QProcessEnvironment linuxEnvironment(const QProcessEnvironment& base) {
+	auto env = base;
+	const auto variables = linuxVariables();
+	for (auto it = variables.begin(); it != variables.end(); ++it) {
+		if (!env.contains(it.key())) env.insert(it.key(), it.value());
+	}
+	auto path = env.value(QStringLiteral("PATH"));
+	env.insert(QStringLiteral("PATH"), linuxPathDirectories().join(';') + (path.isEmpty() ? QString() : ';' + path));
+	return env;
+}
+
+QString linuxEnvironmentValue(const QString& name) { return linuxVariables().value(name); }
+
+namespace {
+
+QString findProgram(const QString& name, const QProcessEnvironment& env) {
+	if (name.contains('/') || name.contains('\\')) return {};
+	auto extensions = env.value(QStringLiteral("PATHEXT"), QStringLiteral(".COM;.EXE;.BAT;.CMD")).split(';', Qt::SkipEmptyParts);
+	for (const auto& dir: env.value(QStringLiteral("PATH")).split(';', Qt::SkipEmptyParts)) {
+		QDir directory(dir);
+		if (name.contains('.') && QFileInfo(directory.filePath(name)).isFile()) return directory.filePath(name);
+		for (const auto& ext: extensions) {
+			auto candidate = directory.filePath(name + ext.toLower());
+			if (QFileInfo(candidate).isFile()) return candidate;
+		}
+	}
+	return {};
+}
+
+bool isNativeProgram(const QString& path) {
+	auto suffix = QFileInfo(path).suffix().toLower();
+	return suffix == QStringLiteral("exe") || suffix == QStringLiteral("com") || suffix == QStringLiteral("bat")
+	    || suffix == QStringLiteral("cmd");
+}
+
+} // namespace
+
+void resolveLinuxCommand(QString& program, QStringList& arguments, const QProcessEnvironment& env) {
+	if (auto found = findProgram(program, env); !found.isEmpty()) {
+		program = found;
+		return;
+	}
+
+	program = localPath(program);
+	if (isNativeProgram(program) || !QFileInfo(program).isFile()) return;
+
+	QFile script(program);
+	if (!script.open(QFile::ReadOnly)) return;
+	auto line = QString::fromUtf8(script.readLine(256)).trimmed();
+	QStringList interpreter = {QStringLiteral("bash")};
+	if (line.startsWith(QStringLiteral("#!"))) {
+		auto parts = line.sliced(2).trimmed().split(' ', Qt::SkipEmptyParts);
+		if (!parts.isEmpty() && parts.first().endsWith(QStringLiteral("/env"))) parts.removeFirst();
+		if (!parts.isEmpty() && parts.first().startsWith(QStringLiteral("-"))) parts.removeFirst();
+		if (!parts.isEmpty()) {
+			parts.first() = QFileInfo(parts.first()).fileName();
+			interpreter = parts;
+		}
+	}
+
+	auto resolved = findProgram(interpreter.first(), env);
+	if (resolved.isEmpty()) return;
+	arguments = interpreter.sliced(1) + QStringList {program} + arguments;
+	program = resolved;
+}
 
 bool readVirtualLinuxFile(const QString& path, QByteArray& data) {
 	if (path == QStringLiteral("/proc/uptime")) data = uptime();

@@ -1,6 +1,8 @@
 #pragma once
 
 #include <qbytearray.h>
+#include <qprocess.h>
+#include <qstringlist.h>
 #include <qstring.h>
 
 namespace qs {
@@ -11,6 +13,9 @@ namespace qs {
 [[nodiscard]] QString linuxRoot();
 [[nodiscard]] bool isVirtualLinuxPath(const QString& path);
 [[nodiscard]] bool readVirtualLinuxFile(const QString& path, QByteArray& data);
+[[nodiscard]] QProcessEnvironment linuxEnvironment(const QProcessEnvironment& base);
+[[nodiscard]] QString linuxEnvironmentValue(const QString& name);
+void resolveLinuxCommand(QString& program, QStringList& arguments, const QProcessEnvironment& env);
 #endif
 
 } // namespace qs

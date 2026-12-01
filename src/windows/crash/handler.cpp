@@ -24,10 +24,10 @@
 #include "../../core/instanceinfo.hpp"
 #include "../../core/logcat.hpp"
 #include "../../core/paths.hpp"
-#include "../scratchpad.hpp"
+#include "scratchpad.hpp"
 #include "../taskbar.hpp"
-#include "../tiling.hpp"
-#include "../window_decorations.hpp"
+#include "tiling.hpp"
+#include "window_decorations.hpp"
 
 namespace qs::crash {
 

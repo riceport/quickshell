@@ -20,7 +20,6 @@ qt_add_library(quickshell-windows STATIC
 	shell_bridge_impl.cpp
 	appbar.cpp
 	input_mask.cpp
-	focus_on_activate.cpp
 	panel_window.cpp
 	panel_animation.cpp
 	panel_effects.cpp
@@ -30,32 +29,16 @@ qt_add_library(quickshell-windows STATIC
 	keyboard_hook.cpp
 	hotkeys.cpp
 	focus_grab.cpp
-	virtual_desktops.cpp
-	window_tracker.cpp
-	park_hook_host.cpp
-	tiling.cpp
 	tiling_qml.cpp
-	window_decorations.cpp
-	window_manager.cpp
 	window_manager_qml.cpp
-	window_rules.cpp
-	inactive_dim.cpp
-	kill_mode.cpp
 	screen_zoom.cpp
 	cursor_image.cpp
 	layer_order.cpp
 	layer_plan.cpp
-	scratchpad.cpp
-	desktop_slide.cpp
-	desktop_trimmer.cpp
-	dwindle_scene.cpp
 	system_swipe.cpp
 	touchpad_gestures.cpp
-	touchpad_move.cpp
 	touchpad_reader.cpp
-	window_motion.cpp
 	native_corners.cpp
-	super_drag.cpp
 	super_drag_qml.cpp
 	taskbar.cpp
 	capture.cpp

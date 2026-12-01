@@ -8,7 +8,7 @@
 #include <qtypes.h>
 
 #include "../wayland/toplevel.hpp"
-#include "../window_tracker.hpp"
+#include "window_tracker.hpp"
 #include "connection.hpp"
 
 namespace qs::hyprland::ipc {

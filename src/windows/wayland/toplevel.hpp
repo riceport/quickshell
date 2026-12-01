@@ -12,7 +12,7 @@
 #include "../../core/model.hpp"
 #include "../../core/qmlscreen.hpp"
 #include "../../core/util.hpp"
-#include "../window_tracker.hpp"
+#include "window_tracker.hpp"
 
 namespace qs::wayland::toplevel {
 

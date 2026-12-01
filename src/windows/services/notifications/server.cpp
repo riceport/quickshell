@@ -22,7 +22,7 @@
 #include "../../../core/logcat.hpp"
 #include "../../../core/model.hpp"
 #include "../../desktopentry_backend.hpp"
-#include "../../window_tracker.hpp"
+#include "window_tracker.hpp"
 #include "notification.hpp"
 #include "notify_send.hpp"
 #include "toast_mirror.hpp"

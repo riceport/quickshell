@@ -8,7 +8,7 @@
 #include "../../core/qmlglobal.hpp"
 #include "../../core/qmlscreen.hpp"
 #include "../../core/util.hpp"
-#include "../window_tracker.hpp"
+#include "window_tracker.hpp"
 
 using namespace qs::windows;
 

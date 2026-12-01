@@ -9,10 +9,10 @@
 #include <qtypes.h>
 #include <qvariant.h>
 
-#include "../scratchpad.hpp"
-#include "../tiling.hpp"
+#include "scratchpad.hpp"
+#include "tiling.hpp"
 #include "../wayland/toplevel.hpp"
-#include "../window_tracker.hpp"
+#include "window_tracker.hpp"
 #include "connection.hpp"
 #include "monitor.hpp"
 #include "workspace.hpp"

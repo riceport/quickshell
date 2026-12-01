@@ -10,7 +10,7 @@
 #include <qrect.h>
 
 #include "../../core/logcat.hpp"
-#include "../window_tracker.hpp"
+#include "window_tracker.hpp"
 #include "toplevel.hpp"
 
 namespace qs::wayland::screencopy {

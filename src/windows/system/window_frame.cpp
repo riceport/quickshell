@@ -1,5 +1,5 @@
 #include "window_frame.hpp"
-#include "../window_motion.hpp"
+#include "window_motion.hpp"
 #include "../../window/proxywindow.hpp"
 
 #include <algorithm>

@@ -8,7 +8,7 @@
 #include <qtypes.h>
 #include <qvariant.h>
 
-#include "../window_tracker.hpp"
+#include "window_tracker.hpp"
 #include "connection.hpp"
 #include "hyprland_toplevel.hpp"
 #include "monitor.hpp"

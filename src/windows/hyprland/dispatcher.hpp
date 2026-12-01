@@ -6,7 +6,7 @@
 #include <qstringlist.h>
 #include <qtypes.h>
 
-#include "../window_tracker.hpp"
+#include "window_tracker.hpp"
 
 namespace qs::hyprland::ipc {
 

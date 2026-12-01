@@ -18,8 +18,8 @@
 
 #include "../../core/model.hpp"
 #include "../../core/qmlscreen.hpp"
-#include "../virtual_desktops.hpp"
-#include "../window_tracker.hpp"
+#include "virtual_desktops.hpp"
+#include "window_tracker.hpp"
 
 namespace qs::hyprland::ipc {
 

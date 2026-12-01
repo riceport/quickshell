@@ -9,7 +9,7 @@
 #include <qtypes.h>
 #include <qvariant.h>
 
-#include "../scratchpad.hpp"
+#include "scratchpad.hpp"
 #include "util.hpp"
 #include "connection.hpp"
 #include "workspace.hpp"

@@ -31,7 +31,7 @@
 
 #include "../services/message_window.hpp"
 #include "util.hpp"
-#include "../virtual_desktops.hpp"
+#include "virtual_desktops.hpp"
 
 using Microsoft::WRL::ComPtr;
 

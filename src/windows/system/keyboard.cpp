@@ -11,7 +11,7 @@
 #include <qstring.h>
 
 #include "../../core/logcat.hpp"
-#include "../window_tracker.hpp"
+#include "window_tracker.hpp"
 
 namespace qs::windows::sys {
 

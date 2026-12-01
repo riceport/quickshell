@@ -12,6 +12,7 @@
 #include "input_mask.hpp"
 #include "keyboard_hook.hpp"
 #include "layer_order.hpp"
+#include "native_corners.hpp"
 #include "panel_window.hpp"
 #include "shell_bridge.hpp"
 
@@ -63,6 +64,9 @@ public:
 	    override {
 		WinPanelWindow::setShellFullscreen(monitors, managed);
 	}
+
+	bool isCornerWindow(HWND hwnd) override { return NativeScreenCorners::isCornerWindow(hwnd); }
+	HWND cornerStackingAnchor() override { return NativeScreenCorners::stackingAnchor(); }
 
 	bool staysAbove(HWND hwnd) override { return layers::staysAbove(hwnd); }
 	bool applyLayers(const QList<HWND>& chain) override { return layers::apply(chain); }

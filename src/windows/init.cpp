@@ -25,6 +25,7 @@
 #include "desktopentry_backend.hpp"
 #include "input_mask.hpp"
 #include "panel_window.hpp"
+#include "shell_bridge_impl.hpp"
 #include "util.hpp"
 
 #include <dwmapi.h>
@@ -173,6 +174,7 @@ class WindowsPlugin: public QsEnginePlugin {
 	bool applies() override { return QGuiApplication::platformName() == "windows"; }
 
 	void init() override {
+		qs::windows::installShellBridge();
 		qs::windows::optOutOfProcessPowerThrottling();
 		qs::windows::WinAppBar::removeStale();
 		qs::windows::installAnimationTiming();

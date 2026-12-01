@@ -19,8 +19,7 @@
 #include <qpointer.h>
 #include <qtimer.h>
 
-#include "input_mask.hpp"
-#include "keyboard_hook.hpp"
+#include "shell_bridge.hpp"
 #include "scratchpad.hpp"
 #include "tiling.hpp"
 #include "window_motion.hpp"
@@ -399,7 +398,7 @@ bool restoreUnderCursor(Drag& drag) {
 }
 
 void beginDrag(Drag& drag, HWND hwnd, bool resize, POINT point) {
-	hotkeys::KeyboardHook::sendKey(hotkeys::KeyboardHook::MASK_KEY);
+	ShellBridge::instance()->sendKey(ShellBridge::MASK_KEY);
 
 	drag = Drag();
 	drag.hwnd = hwnd;
@@ -713,15 +712,15 @@ void SuperDragManager::setEnabled(bool enabled) {
 	this->mEnabled = enabled;
 	gEnabled.store(enabled);
 
-	auto* tracker = InputMaskTracker::instance();
+	auto* shell = ShellBridge::instance();
 
 	if (enabled) {
-		tracker->acquireHook();
-		if (!tracker->hookActive()) {
+		shell->acquireMouseHook();
+		if (!shell->mouseHookActive()) {
 			qCWarning(logSuperDrag) << "Mouse hook unavailable, Super drags won't work.";
 		}
 	} else {
-		tracker->releaseHook();
+		shell->releaseMouseHook();
 	}
 
 	emit this->enabledChanged();
@@ -734,9 +733,9 @@ void SuperDragManager::setWheelColumns(bool enabled) {
 	this->wheelColumns = enabled;
 	gWheelColumns.store(enabled);
 
-	auto* tracker = InputMaskTracker::instance();
-	if (enabled) tracker->acquireHook();
-	else tracker->releaseHook();
+	auto* shell = ShellBridge::instance();
+	if (enabled) shell->acquireMouseHook();
+	else shell->releaseMouseHook();
 }
 
 void SuperDragManager::setWorkspaceWheel(std::function<void(int, WheelBind)> handler) {
@@ -746,9 +745,9 @@ void SuperDragManager::setWorkspaceWheel(std::function<void(int, WheelBind)> han
 	if (had == has) return;
 	gWheelWorkspaces.store(has);
 
-	auto* tracker = InputMaskTracker::instance();
-	if (has) tracker->acquireHook();
-	else tracker->releaseHook();
+	auto* shell = ShellBridge::instance();
+	if (has) shell->acquireMouseHook();
+	else shell->releaseMouseHook();
 }
 
 void SuperDragManager::setFocusFollowsMouse(bool enabled) {
@@ -756,9 +755,9 @@ void SuperDragManager::setFocusFollowsMouse(bool enabled) {
 	this->mFocusFollowsMouse = enabled;
 	gFocusFollows.store(enabled);
 
-	auto* tracker = InputMaskTracker::instance();
-	if (enabled) tracker->acquireHook();
-	else tracker->releaseHook();
+	auto* shell = ShellBridge::instance();
+	if (enabled) shell->acquireMouseHook();
+	else shell->releaseMouseHook();
 	emit this->focusFollowsMouseChanged();
 }
 
@@ -973,7 +972,7 @@ bool SuperDragManager::onMouseHook(WPARAM message, const MSLLHOOKSTRUCT* info) {
 			return false;
 		}
 		hook.side = side;
-		hotkeys::KeyboardHook::noteSuperChord();
+		ShellBridge::instance()->noteSuperChord();
 		return true;
 	}
 
@@ -996,7 +995,7 @@ bool SuperDragManager::onMouseHook(WPARAM message, const MSLLHOOKSTRUCT* info) {
 	hook.resize = resize;
 	hook.down = message;
 	hook.up = resize ? WM_RBUTTONUP : middle ? WM_MBUTTONUP : WM_LBUTTONUP;
-	hotkeys::KeyboardHook::noteSuperChord();
+	ShellBridge::instance()->noteSuperChord();
 	return true;
 }
 
@@ -1044,7 +1043,7 @@ bool SuperDragManager::onWheel(WPARAM message, const MSLLHOOKSTRUCT* info) {
 		}
 	}
 
-	hotkeys::KeyboardHook::noteSuperChord();
+	ShellBridge::instance()->noteSuperChord();
 	return true;
 }
 
@@ -1074,7 +1073,7 @@ SuperDragManager::messageWindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
 		return 0;
 	}
 	case WM_SD_SPECIAL: Scratchpad::instance()->toggle(); return 0;
-	case WM_SD_MEDIA: hotkeys::KeyboardHook::sendKey(static_cast<uint8_t>(wParam)); return 0;
+	case WM_SD_MEDIA: ShellBridge::instance()->sendKey(static_cast<uint8_t>(wParam)); return 0;
 	case WM_SD_WHEEL:
 		if (auto* tiling = TilingManager::active()) {
 			tiling->focusColumnAt(

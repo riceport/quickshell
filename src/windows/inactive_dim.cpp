@@ -28,7 +28,7 @@
 #include "desktop_slide.hpp"
 #include "dim_plan.hpp"
 #include "dwindle_scene.hpp"
-#include "panel_window.hpp"
+#include "shell_bridge.hpp"
 #include "scratchpad.hpp"
 #include "util.hpp"
 #include "virtual_desktops.hpp"
@@ -376,7 +376,7 @@ void InactiveDim::Scene::clear() {
 }
 
 void InactiveDim::Scene::place(const QList<HWND>& windows) {
-	const auto panels = WinPanelWindow::aboveWindowHandles();
+	const auto panels = ShellBridge::instance()->aboveWindowHandles();
 	HWND lowest = nullptr;
 	auto overPanel = false;
 	auto underWindow = false;

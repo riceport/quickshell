@@ -26,7 +26,7 @@
 #include "dwindle_scene.hpp"
 #include "inactive_dim.hpp"
 #include "native_corners.hpp"
-#include "panel_window.hpp"
+#include "shell_bridge.hpp"
 #include "scratchpad.hpp"
 #include "tiling.hpp"
 #include "touchpad_swipe.hpp"
@@ -436,8 +436,8 @@ bool DesktopSlide::start(qsizetype from, qsizetype to) {
 	this->findPinned();
 	if (!this->hurried) this->captureDialogs(from);
 	this->prepareBackdrop();
-	WinPanelWindow::setCoverActive(true);
-	this->raised = WinPanelWindow::raiseDemoted();
+	ShellBridge::instance()->setCoverActive(true);
+	this->raised = ShellBridge::instance()->raiseDemoted();
 	this->placeUnderPanels();
 	this->bases.insert(from, 0);
 	this->target = from;
@@ -457,7 +457,7 @@ bool DesktopSlide::start(qsizetype from, qsizetype to) {
 	InactiveDim::instance()->stepAside();
 	DwmFlush();
 	if (this->panelsCarried) {
-		WinPanelWindow::setCoverOverPanels(true);
+		ShellBridge::instance()->setCoverOverPanels(true);
 		this->placeUnderPanels();
 	}
 	{
@@ -481,7 +481,7 @@ void DesktopSlide::retarget(qsizetype to) {
 		this->liftFullscreen(to);
 	} else if (this->worker.joinable() && this->carryPanels()) {
 		DwmFlush();
-		WinPanelWindow::setCoverOverPanels(true);
+		ShellBridge::instance()->setCoverOverPanels(true);
 		this->placeUnderPanels();
 	}
 	{
@@ -612,7 +612,7 @@ bool DesktopSlide::carryPanels() {
 	}
 
 	QList<Thumb> added;
-	for (auto* hwnd: WinPanelWindow::aboveWindowHandles()) {
+	for (auto* hwnd: ShellBridge::instance()->aboveWindowHandles()) {
 		auto rect = rectOf(hwnd).translated(-this->monitor.topLeft());
 		if (rect.isEmpty()) continue;
 		HTHUMBNAIL thumbnail = nullptr;
@@ -1261,7 +1261,7 @@ void DesktopSlide::finish() {
 	this->stop.store(true);
 	if (this->worker.joinable()) this->worker.join();
 	if (this->panelsCarried) {
-		WinPanelWindow::setCoverOverPanels(false);
+		ShellBridge::instance()->setCoverOverPanels(false);
 		this->panelsCarried = false;
 	}
 	if (this->overlay != nullptr) {
@@ -1281,8 +1281,8 @@ void DesktopSlide::finish() {
 	this->releaseBackdrop();
 	if (this->overlay == nullptr) return;
 	this->overlay = nullptr;
-	WinPanelWindow::setCoverActive(false);
-	WinPanelWindow::restack(this->raised);
+	ShellBridge::instance()->setCoverActive(false);
+	ShellBridge::instance()->restack(this->raised);
 	this->raised.clear();
 	if (this->liveWarmPending) this->liveWarmTimer.start(0);
 }

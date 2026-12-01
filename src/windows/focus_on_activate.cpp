@@ -6,7 +6,7 @@
 #include <qloggingcategory.h>
 #include <qobject.h>
 
-#include "input_mask.hpp"
+#include "shell_bridge.hpp"
 #include "virtual_desktops.hpp"
 #include "window_tracker.hpp"
 
@@ -49,7 +49,7 @@ void onFlash(HWND hwnd) {
 	qCDebug(logFocusOnActivate) << "Flash from" << hwnd << (previous == 0 ? 0 : now - previous) << "ms after its last";
 	if (previous != 0 && now - previous < REPEAT_FLASH_MS) return;
 
-	const auto press = lastPressTime();
+	const auto press = ShellBridge::instance()->lastPressTime();
 	if (press == 0 || press == gHandledPress) return;
 	const auto age = GetTickCount() - press;
 	if (age > ACTIVATION_WINDOW_MS) return;
@@ -58,7 +58,7 @@ void onFlash(HWND hwnd) {
 	auto* window = trackedFor(hwnd);
 	if (window == nullptr) return;
 	auto* foreground = GetForegroundWindow();
-	if (foreground == nullptr || foreground != lastPressForeground()) return;
+	if (foreground == nullptr || foreground != ShellBridge::instance()->lastPressForeground()) return;
 	auto* source = trackedFor(foreground);
 	if (source == nullptr || source == window) return;
 	auto* desktops = WindowTracker::instance()->desktops();
@@ -118,8 +118,8 @@ void setEnabled(bool enabled) {
 	if (enabled == (gWindow != nullptr)) return;
 	if (enabled) {
 		if (!start()) return;
-		if (auto* tracker = InputMaskTracker::instance()) {
-			tracker->acquireHook();
+		if (auto* shell = ShellBridge::instance()) {
+			shell->acquireMouseHook();
 			gHoldsMouseHook = true;
 		}
 		if (auto* desktops = WindowTracker::instance()->desktops()) {
@@ -136,7 +136,7 @@ void setEnabled(bool enabled) {
 	DestroyWindow(gWindow);
 	gWindow = nullptr;
 	if (gHoldsMouseHook) {
-		InputMaskTracker::instance()->releaseHook();
+		ShellBridge::instance()->releaseMouseHook();
 		gHoldsMouseHook = false;
 	}
 }

@@ -26,9 +26,8 @@
 
 #include "dwindle_scene_geometry.hpp"
 #include "inactive_dim.hpp"
-#include "layer_order.hpp"
+#include "shell_bridge.hpp"
 #include "native_corners.hpp"
-#include "panel_window.hpp"
 #include "scratchpad.hpp"
 #include "tiling.hpp"
 #include "util.hpp"
@@ -1549,7 +1548,7 @@ bool Scene::show(QList<DwindleTile> plan, const QRect& layoutWork, HWND focused,
 		}
 	}
 	auto* bar = fullscreen != nullptr
-	          ? WinPanelWindow::fullscreenBarHandle(MonitorFromWindow(this->host, MONITOR_DEFAULTTONULL))
+	          ? ShellBridge::instance()->fullscreenBarHandle(MonitorFromWindow(this->host, MONITOR_DEFAULTTONULL))
 	          : nullptr;
 	if (!this->updateFullscreenBar(bar, start, instant && !continuing)) return false;
 	auto* front = fullscreen != nullptr ? fullscreen
@@ -1753,7 +1752,7 @@ void Scene::dropFloating() {
 
 bool Scene::staysAbove(HWND hwnd) const {
 	if (hwnd == this->host || this->tiles.contains(hwnd)) return false;
-	if (!layers::staysAbove(hwnd) && !floatsAboveTiles(hwnd)) return false;
+	if (!ShellBridge::instance()->staysAbove(hwnd) && !floatsAboveTiles(hwnd)) return false;
 	if (Scratchpad::holds(WindowTracker::instance()->windowFor(hwnd))) return false;
 	return frame(hwnd).intersects(this->visibleWork);
 }
@@ -1761,12 +1760,12 @@ bool Scene::staysAbove(HWND hwnd) const {
 void Scene::keepBarAbove() {
 	if (this->barMonitor != nullptr) return;
 	this->barMonitor = MonitorFromWindow(this->host, MONITOR_DEFAULTTONULL);
-	WinPanelWindow::setDwindleBarAbove(this->barMonitor, true);
+	ShellBridge::instance()->setDwindleBarAbove(this->barMonitor, true);
 }
 
 bool Scene::raise() {
 	this->keepBarAbove();
-	auto panels = WinPanelWindow::aboveWindowHandles();
+	auto panels = ShellBridge::instance()->aboveWindowHandles();
 	auto above = HWND_TOPMOST;
 	auto underTile = false;
 	for (auto* hwnd = GetTopWindow(nullptr); hwnd != nullptr; hwnd = GetWindow(hwnd, GW_HWNDNEXT)) {
@@ -2101,7 +2100,7 @@ void Scene::hide() {
 	this->holdUntil = 0;
 	this->coverFrame = {};
 	if (this->barMonitor != nullptr)
-		WinPanelWindow::setDwindleBarAbove(std::exchange(this->barMonitor, nullptr), false);
+		ShellBridge::instance()->setDwindleBarAbove(std::exchange(this->barMonitor, nullptr), false);
 	if (this->target != nullptr) this->target->SetRoot(nullptr);
 	if (this->device != nullptr) this->device->Commit();
 	this->tiles.clear();

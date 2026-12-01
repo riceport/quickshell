@@ -30,7 +30,7 @@
 #include <utility>
 #include <qtypes.h>
 
-#include "desktopentry_backend.hpp"
+#include "shell_bridge.hpp"
 #include "startup.hpp"
 #include "tiling.hpp"
 #include "util.hpp"
@@ -421,7 +421,7 @@ void TrackedWindow::refreshIdentity() {
 		if (appId.endsWith(".exe")) appId.chop(4);
 	}
 
-	WindowsDesktopEntryBackend::noteWindowExe(appId, exe);
+	ShellBridge::instance()->noteWindowExe(appId, exe);
 
 	Qt::beginPropertyUpdateGroup();
 	this->bPid = pid;

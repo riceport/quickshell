@@ -232,7 +232,7 @@ QHash<QString, QString> linuxVariables() {
 				hostname.write(hostName + '\n');
 			}
 		}
-		return QHash<QString, QString> {
+		QHash<QString, QString> result {
 		    {QStringLiteral("RICEPORT_ROOT"), QDir::toNativeSeparators(linuxRoot())},
 		    {QStringLiteral("HOME"), home},
 		    {QStringLiteral("USER"), windowsUser()},
@@ -249,6 +249,11 @@ QHash<QString, QString> linuxVariables() {
 		    {QStringLiteral("WAYLAND_DISPLAY"), QStringLiteral("wayland-1")},
 		    {QStringLiteral("HYPRLAND_INSTANCE_SIGNATURE"), QStringLiteral("riceport")},
 		};
+		const auto venv = QStringLiteral("/riceport/python-venv");
+		if (QFileInfo::exists(linuxRoot() + venv + QStringLiteral("/bin/activate"))) {
+			result.insert(QStringLiteral("ILLOGICAL_IMPULSE_VIRTUAL_ENV"), venv);
+		}
+		return result;
 	}();
 	return variables;
 }

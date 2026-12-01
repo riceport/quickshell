@@ -18,6 +18,7 @@ install(TARGETS riceport-wm RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 qt_add_library(quickshell-windows STATIC
 	startup_gate.cpp
 	shell_bridge_impl.cpp
+	wm_mirror.cpp
 	appbar.cpp
 	input_mask.cpp
 	panel_window.cpp

@@ -8,21 +8,21 @@
 #include "../../core/qmlglobal.hpp"
 #include "../../core/qmlscreen.hpp"
 #include "../../core/util.hpp"
-#include "window_tracker.hpp"
+#include "../wm_mirror.hpp"
 
 using namespace qs::windows;
 
 namespace qs::wayland::toplevel {
 
-Toplevel::Toplevel(TrackedWindow* window, QObject* parent): QObject(parent), mWindow(window) {
+Toplevel::Toplevel(MirrorWindow* window, QObject* parent): QObject(parent), mWindow(window) {
 	// clang-format off
-	QObject::connect(window, &TrackedWindow::appIdChanged, this, &Toplevel::appIdChanged);
-	QObject::connect(window, &TrackedWindow::titleChanged, this, &Toplevel::titleChanged);
-	QObject::connect(window, &TrackedWindow::activatedChanged, this, &Toplevel::activatedChanged);
-	QObject::connect(window, &TrackedWindow::screenChanged, this, &Toplevel::screensChanged);
-	QObject::connect(window, &TrackedWindow::maximizedChanged, this, &Toplevel::maximizedChanged);
-	QObject::connect(window, &TrackedWindow::minimizedChanged, this, &Toplevel::minimizedChanged);
-	QObject::connect(window, &TrackedWindow::fullscreenChanged, this, &Toplevel::fullscreenChanged);
+	QObject::connect(window, &MirrorWindow::appIdChanged, this, &Toplevel::appIdChanged);
+	QObject::connect(window, &MirrorWindow::titleChanged, this, &Toplevel::titleChanged);
+	QObject::connect(window, &MirrorWindow::activatedChanged, this, &Toplevel::activatedChanged);
+	QObject::connect(window, &MirrorWindow::screenChanged, this, &Toplevel::screensChanged);
+	QObject::connect(window, &MirrorWindow::maximizedChanged, this, &Toplevel::maximizedChanged);
+	QObject::connect(window, &MirrorWindow::minimizedChanged, this, &Toplevel::minimizedChanged);
+	QObject::connect(window, &MirrorWindow::fullscreenChanged, this, &Toplevel::fullscreenChanged);
 	// clang-format on
 }
 
@@ -65,12 +65,12 @@ void Toplevel::setRectangle(QObject* /*window*/, QRect /*rect*/) {}
 void Toplevel::unsetRectangle() {}
 
 ToplevelManager::ToplevelManager() {
-	auto* tracker = WindowTracker::instance();
+	auto* tracker = WmMirror::instance();
 
 	// clang-format off
-	QObject::connect(tracker, &WindowTracker::windowAdded, this, &ToplevelManager::onWindowAdded);
-	QObject::connect(tracker, &WindowTracker::windowRemoved, this, &ToplevelManager::onWindowRemoved);
-	QObject::connect(tracker, &WindowTracker::activeWindowChanged, this, &ToplevelManager::onActiveWindowChanged);
+	QObject::connect(tracker, &WmMirror::windowAdded, this, &ToplevelManager::onWindowAdded);
+	QObject::connect(tracker, &WmMirror::windowRemoved, this, &ToplevelManager::onWindowRemoved);
+	QObject::connect(tracker, &WmMirror::activeWindowChanged, this, &ToplevelManager::onActiveWindowChanged);
 	// clang-format on
 
 	for (auto* window: tracker->windows()) this->onWindowAdded(window);
@@ -82,7 +82,7 @@ ToplevelManager* ToplevelManager::instance() {
 	return instance;
 }
 
-Toplevel* ToplevelManager::forWindow(TrackedWindow* window) const {
+Toplevel* ToplevelManager::forWindow(MirrorWindow* window) const {
 	return window == nullptr ? nullptr : this->byWindow.value(window);
 }
 
@@ -96,7 +96,7 @@ Toplevel* ToplevelManager::forAddress(quint64 address) const {
 
 ObjectModel<Toplevel>* ToplevelManager::toplevels() { return &this->mToplevels; }
 
-void ToplevelManager::onWindowAdded(TrackedWindow* window) {
+void ToplevelManager::onWindowAdded(MirrorWindow* window) {
 	if (this->byWindow.contains(window)) return;
 
 	auto* toplevel = new Toplevel(window, this);
@@ -104,7 +104,7 @@ void ToplevelManager::onWindowAdded(TrackedWindow* window) {
 	this->mToplevels.insertObject(toplevel);
 }
 
-void ToplevelManager::onWindowRemoved(TrackedWindow* window) {
+void ToplevelManager::onWindowRemoved(MirrorWindow* window) {
 	auto* toplevel = this->byWindow.take(window);
 	if (toplevel == nullptr) return;
 
@@ -115,7 +115,7 @@ void ToplevelManager::onWindowRemoved(TrackedWindow* window) {
 }
 
 void ToplevelManager::onActiveWindowChanged() {
-	this->setActiveToplevel(this->forWindow(WindowTracker::instance()->activeWindow()));
+	this->setActiveToplevel(this->forWindow(WmMirror::instance()->activeWindow()));
 }
 
 DEFINE_MEMBER_GETSET(ToplevelManager, activeToplevel, setActiveToplevel);

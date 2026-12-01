@@ -9,7 +9,6 @@
 #include <qtypes.h>
 #include <qvariant.h>
 
-#include "scratchpad.hpp"
 #include "util.hpp"
 #include "connection.hpp"
 #include "workspace.hpp"
@@ -69,9 +68,9 @@ void HyprlandMonitor::refreshIpcObject() {
 	}
 
 	auto* workspace = this->bActiveWorkspace.value();
-	auto* scratchpad = qs::windows::Scratchpad::instance();
-	auto special = scratchpad->shown()
-	            && scratchpad->monitor() == qs::windows::monitorForScreen(this->mScreen);
+	auto* scratchpad = qs::windows::WmMirror::instance();
+	auto special = scratchpad->specialShown()
+	            && scratchpad->specialMonitor() == qs::windows::monitorForScreen(this->mScreen);
 
 	QVariantMap object {
 	    {"id", this->bId.value()},

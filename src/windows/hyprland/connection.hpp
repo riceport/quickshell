@@ -19,7 +19,7 @@
 #include "../../core/model.hpp"
 #include "../../core/qmlscreen.hpp"
 #include "virtual_desktops.hpp"
-#include "window_tracker.hpp"
+#include "../wm_mirror.hpp"
 
 namespace qs::hyprland::ipc {
 
@@ -96,10 +96,10 @@ public:
 	[[nodiscard]] HyprlandWorkspace* workspaceById(qint32 id) const;
 	[[nodiscard]] HyprlandWorkspace* workspaceByName(const QString& name) const;
 	[[nodiscard]] HyprlandToplevel* findToplevelByAddress(quint64 address) const;
-	[[nodiscard]] HyprlandToplevel* toplevelForWindow(qs::windows::TrackedWindow* window) const;
+	[[nodiscard]] HyprlandToplevel* toplevelForWindow(qs::windows::MirrorWindow* window) const;
 	[[nodiscard]] qint32 focusHistoryId(const HyprlandToplevel* toplevel) const;
 
-	[[nodiscard]] qs::windows::WindowTracker* tracker() const { return this->mTracker; }
+	[[nodiscard]] qs::windows::WmMirror* tracker() const { return this->mTracker; }
 	[[nodiscard]] qs::windows::VirtualDesktops* desktops() const { return this->mDesktops; }
 
 	void refreshWorkspaces();
@@ -126,8 +126,8 @@ signals:
 	void toplevelAdded(HyprlandToplevel* toplevel);
 
 private slots:
-	void onWindowAdded(qs::windows::TrackedWindow* window);
-	void onWindowRemoved(qs::windows::TrackedWindow* window);
+	void onWindowAdded(qs::windows::MirrorWindow* window);
+	void onWindowRemoved(qs::windows::MirrorWindow* window);
 	void onActiveWindowChanged();
 	void onTrackerFlushed();
 	void onDesktopsChanged();
@@ -151,14 +151,14 @@ private:
 	void sortFocusOrderByStacking();
 	void markFocusOrderDirty(qsizetype from, qsizetype to);
 
-	qs::windows::WindowTracker* mTracker = nullptr;
+	qs::windows::WmMirror* mTracker = nullptr;
 	qs::windows::VirtualDesktops* mDesktops = nullptr;
 
 	ObjectModel<HyprlandMonitor> mMonitors {this};
 	QList<HyprlandWorkspace*> mAllWorkspaces;
 	ObjectModel<HyprlandWorkspace> mWorkspaces {this};
 	ObjectModel<HyprlandToplevel> mToplevels {this};
-	QHash<qs::windows::TrackedWindow*, HyprlandToplevel*> byWindow;
+	QHash<qs::windows::MirrorWindow*, HyprlandToplevel*> byWindow;
 	QList<HyprlandToplevel*> focusOrder;
 
 	HyprlandIpcEvent event {this};

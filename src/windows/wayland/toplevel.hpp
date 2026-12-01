@@ -12,7 +12,7 @@
 #include "../../core/model.hpp"
 #include "../../core/qmlscreen.hpp"
 #include "../../core/util.hpp"
-#include "window_tracker.hpp"
+#include "../wm_mirror.hpp"
 
 namespace qs::wayland::toplevel {
 
@@ -32,7 +32,7 @@ class Toplevel: public QObject {
 	QML_UNCREATABLE("Toplevels must be acquired from the ToplevelManager.");
 
 public:
-	explicit Toplevel(qs::windows::TrackedWindow* window, QObject* parent);
+	explicit Toplevel(qs::windows::MirrorWindow* window, QObject* parent);
 
 	Q_INVOKABLE void activate();
 
@@ -58,7 +58,7 @@ public:
 	[[nodiscard]] bool fullscreen() const;
 	void setFullscreen(bool fullscreen);
 
-	[[nodiscard]] qs::windows::TrackedWindow* window() const { return this->mWindow; }
+	[[nodiscard]] qs::windows::MirrorWindow* window() const { return this->mWindow; }
 
 signals:
 	void closed();
@@ -72,7 +72,7 @@ signals:
 	void fullscreenChanged();
 
 private:
-	qs::windows::TrackedWindow* mWindow;
+	qs::windows::MirrorWindow* mWindow;
 
 	friend class ToplevelManager;
 };
@@ -83,7 +83,7 @@ class ToplevelManager: public QObject {
 public:
 	static ToplevelManager* instance();
 
-	[[nodiscard]] Toplevel* forWindow(qs::windows::TrackedWindow* window) const;
+	[[nodiscard]] Toplevel* forWindow(qs::windows::MirrorWindow* window) const;
 	[[nodiscard]] Toplevel* forAddress(quint64 address) const;
 
 	[[nodiscard]] ObjectModel<Toplevel>* toplevels();
@@ -92,15 +92,15 @@ signals:
 	void activeToplevelChanged();
 
 private slots:
-	void onWindowAdded(qs::windows::TrackedWindow* window);
-	void onWindowRemoved(qs::windows::TrackedWindow* window);
+	void onWindowAdded(qs::windows::MirrorWindow* window);
+	void onWindowRemoved(qs::windows::MirrorWindow* window);
 	void onActiveWindowChanged();
 
 private:
 	explicit ToplevelManager();
 
 	ObjectModel<Toplevel> mToplevels {this};
-	QHash<qs::windows::TrackedWindow*, Toplevel*> byWindow;
+	QHash<qs::windows::MirrorWindow*, Toplevel*> byWindow;
 	Toplevel* mActiveToplevel = nullptr;
 
 	DECLARE_PRIVATE_MEMBER(

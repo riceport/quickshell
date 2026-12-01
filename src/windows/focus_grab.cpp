@@ -16,7 +16,7 @@
 #include "../window/proxywindow.hpp"
 #include "input_mask.hpp"
 #include "util.hpp"
-#include "window_tracker.hpp"
+#include "wm_mirror.hpp"
 
 namespace qs::windows {
 
@@ -55,8 +55,8 @@ private:
 		QObject::connect(masks, &InputMaskTracker::buttonPressed, this, &FocusGrabTracker::onButtonPressed);
 
 		QObject::connect(
-		    WindowTracker::instance(),
-		    &WindowTracker::foregroundChanged,
+		    WmMirror::instance(),
+		    &WmMirror::foregroundChanged,
 		    this,
 		    &FocusGrabTracker::onForegroundChanged
 		);

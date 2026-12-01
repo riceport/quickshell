@@ -8,7 +8,7 @@
 #include <qtypes.h>
 
 #include "../wayland/toplevel.hpp"
-#include "window_tracker.hpp"
+#include "../wm_mirror.hpp"
 #include "connection.hpp"
 
 namespace qs::hyprland::ipc {
@@ -31,14 +31,14 @@ class HyprlandToplevel: public QObject {
 	// clang-format on
 
 public:
-	explicit HyprlandToplevel(HyprlandIpc* ipc, qs::windows::TrackedWindow* window);
+	explicit HyprlandToplevel(HyprlandIpc* ipc, qs::windows::MirrorWindow* window);
 	explicit HyprlandToplevel(HyprlandIpc* ipc, qs::wayland::toplevel::Toplevel* toplevel);
 
 	static HyprlandToplevel* qmlAttachedProperties(QObject* object);
 
 	[[nodiscard]] QString addressStr() const { return QString::number(this->mAddress, 16); }
 	[[nodiscard]] quint64 address() const { return this->mAddress; }
-	[[nodiscard]] qs::windows::TrackedWindow* window() const { return this->mWindow; }
+	[[nodiscard]] qs::windows::MirrorWindow* window() const { return this->mWindow; }
 
 	[[nodiscard]] HyprlandToplevel* hyprlandHandle();
 	[[nodiscard]] qs::wayland::toplevel::Toplevel* waylandHandle();
@@ -82,7 +82,7 @@ private:
 	quint64 mAddress = 0;
 	HyprlandIpc* ipc;
 
-	qs::windows::TrackedWindow* mWindow = nullptr;
+	qs::windows::MirrorWindow* mWindow = nullptr;
 	qs::wayland::toplevel::Toplevel* mWaylandHandle = nullptr;
 	HyprlandToplevel* mHyprlandHandle = nullptr;
 	HyprlandWorkspace* memberOf = nullptr;

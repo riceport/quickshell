@@ -23,14 +23,12 @@
 #include "../../core/qmlscreen.hpp"
 #include "../input_mask.hpp"
 #include "../shell_bridge_impl.hpp"
-#include "scratchpad.hpp"
 #include "super_drag.hpp"
-#include "tiling.hpp"
 #include "dispatcher.hpp"
 #include "util.hpp"
 #include "virtual_desktops.hpp"
 #include "wm_link.hpp"
-#include "window_tracker.hpp"
+#include "../wm_mirror.hpp"
 #include "hyprland_toplevel.hpp"
 #include "monitor.hpp"
 #include "workspace.hpp"
@@ -116,7 +114,7 @@ HyprlandIpc* HyprlandIpc::instance() {
 }
 
 HyprlandIpc::HyprlandIpc()
-    : mTracker(WindowTracker::instance())
+    : mTracker(WmMirror::instance())
     , mDesktops(VirtualDesktops::instance()) {
 	qs::windows::setEventPublisher([this](const QByteArray& name, const QByteArray& data) {
 		this->emitEvent(name, data);
@@ -132,7 +130,7 @@ HyprlandIpc::HyprlandIpc()
 		this->geometryTimer.stop();
 		this->emitGeometryEvent();
 	});
-	QObject::connect(TilingManager::instance(), &TilingManager::layoutApplied, this, [this]() {
+	QObject::connect(this->mTracker, &WmMirror::layoutApplied, this, [this]() {
 		if (!this->layoutTimer.isActive()) this->layoutTimer.start();
 	});
 
@@ -144,18 +142,18 @@ HyprlandIpc::HyprlandIpc()
 	this->ipcObjectTimer.setInterval(IPC_OBJECT_REFRESH_MS);
 	QObject::connect(&this->ipcObjectTimer, &QTimer::timeout, this, &HyprlandIpc::flushIpcObjects);
 
-	QObject::connect(this->mTracker, &WindowTracker::moveSizeEnded, this, [this]() {
+	QObject::connect(this->mTracker, &WmMirror::moveSizeEnded, this, [this]() {
 		this->geometryAfterFlush = true;
 	});
 
 	// clang-format off
-	QObject::connect(this->mTracker, &WindowTracker::windowAdded, this, &HyprlandIpc::onWindowAdded);
-	QObject::connect(this->mTracker, &WindowTracker::windowRemoved, this, &HyprlandIpc::onWindowRemoved);
-	QObject::connect(this->mTracker, &WindowTracker::activeWindowChanged, this, &HyprlandIpc::onActiveWindowChanged);
-	QObject::connect(this->mTracker, &WindowTracker::flushed, this, &HyprlandIpc::onTrackerFlushed);
+	QObject::connect(this->mTracker, &WmMirror::windowAdded, this, &HyprlandIpc::onWindowAdded);
+	QObject::connect(this->mTracker, &WmMirror::windowRemoved, this, &HyprlandIpc::onWindowRemoved);
+	QObject::connect(this->mTracker, &WmMirror::activeWindowChanged, this, &HyprlandIpc::onActiveWindowChanged);
+	QObject::connect(this->mTracker, &WmMirror::flushed, this, &HyprlandIpc::onTrackerFlushed);
 	QObject::connect(this->mDesktops, &VirtualDesktops::desktopsChanged, this, &HyprlandIpc::onDesktopsChanged);
 	QObject::connect(this->mDesktops, &VirtualDesktops::currentChanged, this, &HyprlandIpc::onCurrentDesktopChanged);
-	QObject::connect(this->mDesktops, &VirtualDesktops::shownChanged, this, &HyprlandIpc::onCurrentDesktopChanged);
+	QObject::connect(this->mTracker, &WmMirror::shownChanged, this, &HyprlandIpc::onCurrentDesktopChanged);
 	// clang-format on
 
 	auto* masks = qs::windows::InputMaskTracker::instance();
@@ -184,16 +182,16 @@ HyprlandIpc::HyprlandIpc()
 	    &HyprlandIpc::onButtonPressed
 	);
 
-	auto* scratchpad = qs::windows::Scratchpad::instance();
-	QObject::connect(scratchpad, &qs::windows::Scratchpad::membershipChanged, this, [this]() {
+	auto* scratchpad = this->mTracker;
+	QObject::connect(scratchpad, &WmMirror::specialMembershipChanged, this, [this]() {
 		this->refreshToplevels();
 		this->emitEvent("scratchpad", "");
 	});
-	QObject::connect(scratchpad, &qs::windows::Scratchpad::shownChanged, this, [this, scratchpad]() {
+	QObject::connect(scratchpad, &WmMirror::specialShownChanged, this, [this, scratchpad]() {
 		this->refreshMonitors();
 		auto* monitor = this->bFocusedMonitor.value();
 		auto name = monitor == nullptr ? QByteArray() : monitor->bindableName().value().toUtf8();
-		if (scratchpad->shown()) {
+		if (scratchpad->specialShown()) {
 			this->emitEvent("activespecial", "special:special," + name);
 			this->emitEvent("activespecialv2", "-98,special:special," + name);
 		} else {
@@ -267,7 +265,7 @@ HyprlandToplevel* HyprlandIpc::findToplevelByAddress(quint64 address) const {
 	return nullptr;
 }
 
-HyprlandToplevel* HyprlandIpc::toplevelForWindow(TrackedWindow* window) const {
+HyprlandToplevel* HyprlandIpc::toplevelForWindow(MirrorWindow* window) const {
 	return window == nullptr ? nullptr : this->byWindow.value(window);
 }
 
@@ -492,7 +490,7 @@ void HyprlandIpc::updateVisibleWorkspaces(bool initial) {
 
 void HyprlandIpc::updateFocusedWorkspace() {
 	const auto& list = this->mAllWorkspaces;
-	auto index = this->mDesktops->shownIndex();
+	auto index = this->mTracker->shownDesktop();
 	auto* workspace = index >= 0 && index < list.length() ? list[index] : nullptr;
 	this->bFocusedWorkspace = workspace;
 }
@@ -509,7 +507,7 @@ void HyprlandIpc::updateFocusedMonitor(HyprlandMonitor* monitor) {
 	);
 }
 
-void HyprlandIpc::onWindowAdded(TrackedWindow* window) {
+void HyprlandIpc::onWindowAdded(MirrorWindow* window) {
 	if (this->byWindow.contains(window)) return;
 
 	auto* toplevel = new HyprlandToplevel(this, window);
@@ -519,7 +517,7 @@ void HyprlandIpc::onWindowAdded(TrackedWindow* window) {
 
 	auto address = toplevel->addressStr().toUtf8();
 
-	QObject::connect(window, &TrackedWindow::titleChanged, toplevel, [this, toplevel]() {
+	QObject::connect(window, &MirrorWindow::titleChanged, toplevel, [this, toplevel]() {
 		if (!this->pendingTitles.contains(toplevel)) this->pendingTitles.append(toplevel);
 		if (!this->titleTimer.isActive()) this->titleTimer.start();
 	});
@@ -531,17 +529,17 @@ void HyprlandIpc::onWindowAdded(TrackedWindow* window) {
 		this->emitEvent("movewindow", address + "," + workspaceName(workspace));
 	});
 
-	QObject::connect(window, &TrackedWindow::fullscreenChanged, this, [this, window]() {
+	QObject::connect(window, &MirrorWindow::fullscreenChanged, this, [this, window]() {
 		this->emitEvent("fullscreen", window->fullscreen() ? "1" : "0");
 	});
 
 	auto geometry = [this]() { this->scheduleGeometryEvent(false); };
 	auto promptGeometry = [this]() { this->scheduleGeometryEvent(true); };
 
-	QObject::connect(window, &TrackedWindow::rectChanged, this, geometry);
-	QObject::connect(window, &TrackedWindow::minimizedChanged, this, promptGeometry);
-	QObject::connect(window, &TrackedWindow::maximizedChanged, this, promptGeometry);
-	QObject::connect(window, &TrackedWindow::screenChanged, this, promptGeometry);
+	QObject::connect(window, &MirrorWindow::rectChanged, this, geometry);
+	QObject::connect(window, &MirrorWindow::minimizedChanged, this, promptGeometry);
+	QObject::connect(window, &MirrorWindow::maximizedChanged, this, promptGeometry);
+	QObject::connect(window, &MirrorWindow::screenChanged, this, promptGeometry);
 
 	this->emitEvent(
 	    "openwindow",
@@ -552,7 +550,7 @@ void HyprlandIpc::onWindowAdded(TrackedWindow* window) {
 	emit this->toplevelAdded(toplevel);
 }
 
-void HyprlandIpc::onWindowRemoved(TrackedWindow* window) {
+void HyprlandIpc::onWindowRemoved(MirrorWindow* window) {
 	auto* toplevel = this->byWindow.take(window);
 	if (toplevel == nullptr) return;
 

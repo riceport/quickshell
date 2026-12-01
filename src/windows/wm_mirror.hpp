@@ -1,0 +1,149 @@
+#pragma once
+
+#include <qcbormap.h>
+#include <qhash.h>
+#include <qlist.h>
+#include <qobject.h>
+#include <qproperty.h>
+#include <qrect.h>
+#include <qscreen.h>
+#include <qstring.h>
+#include <qt_windows.h>
+#include <qtclasshelpermacros.h>
+#include <qtmetamacros.h>
+#include <qtypes.h>
+
+namespace qs::windows {
+
+class WmMirror;
+
+class MirrorWindow: public QObject {
+	Q_OBJECT;
+
+public:
+	[[nodiscard]] HWND hwnd() const { return this->mHwnd; }
+	[[nodiscard]] quint64 address() const;
+	[[nodiscard]] QString addressHex() const;
+	[[nodiscard]] MirrorWindow* owner() const;
+
+	[[nodiscard]] QBindable<QString> bindableTitle() { return &this->bTitle; }
+	[[nodiscard]] QBindable<QString> bindableAppId() { return &this->bAppId; }
+	[[nodiscard]] QBindable<QString> bindableExePath() { return &this->bExePath; }
+	[[nodiscard]] QBindable<quint32> bindablePid() { return &this->bPid; }
+	[[nodiscard]] QBindable<QScreen*> bindableScreen() { return &this->bScreen; }
+	[[nodiscard]] QBindable<QRect> bindableRect() { return &this->bRect; }
+	[[nodiscard]] QBindable<bool> bindableMinimized() { return &this->bMinimized; }
+	[[nodiscard]] QBindable<bool> bindableMaximized() { return &this->bMaximized; }
+	[[nodiscard]] QBindable<bool> bindableFullscreen() { return &this->bFullscreen; }
+	[[nodiscard]] QBindable<bool> bindableActivated() { return &this->bActivated; }
+	[[nodiscard]] QBindable<qint32> bindableDesktop() { return &this->bDesktop; }
+
+	[[nodiscard]] QString title() const { return this->bTitle.value(); }
+	[[nodiscard]] QString appId() const { return this->bAppId.value(); }
+	[[nodiscard]] QString exePath() const { return this->bExePath.value(); }
+	[[nodiscard]] quint32 pid() const { return this->bPid.value(); }
+	[[nodiscard]] QScreen* screen() const { return this->bScreen.value(); }
+	[[nodiscard]] QRect rect() const { return this->bRect.value(); }
+	[[nodiscard]] bool minimized() const { return this->bMinimized.value(); }
+	[[nodiscard]] bool maximized() const { return this->bMaximized.value(); }
+	[[nodiscard]] bool fullscreen() const { return this->bFullscreen.value(); }
+	[[nodiscard]] bool activated() const { return this->bActivated.value(); }
+	[[nodiscard]] qint32 desktop() const { return this->bDesktop.value(); }
+
+	[[nodiscard]] qint32 tiled() const { return this->mTiled; }
+	[[nodiscard]] QRect overviewTileRect() const { return this->mOverview; }
+	[[nodiscard]] bool special() const { return this->mSpecial; }
+
+	void activate(bool followDesktop = true);
+	void close();
+	void setMinimized(bool minimized);
+	void setMaximized(bool maximized);
+	void setFullscreen(bool fullscreen);
+	void fullscreenOn(QScreen* screen);
+
+signals:
+	void titleChanged();
+	void appIdChanged();
+	void exePathChanged();
+	void pidChanged();
+	void screenChanged();
+	void rectChanged();
+	void minimizedChanged();
+	void maximizedChanged();
+	void fullscreenChanged();
+	void activatedChanged();
+	void desktopChanged();
+
+private:
+	friend class WmMirror;
+	MirrorWindow(WmMirror* mirror, HWND hwnd);
+
+	void apply(const QCborMap& fields);
+	void command(const QString& op, const QCborValue& value = {});
+
+	WmMirror* mirror;
+	HWND mHwnd;
+	qint32 mTiled = -1;
+	QRect mOverview;
+	bool mSpecial = false;
+
+	// clang-format off
+	Q_OBJECT_BINDABLE_PROPERTY(MirrorWindow, QString, bTitle, &MirrorWindow::titleChanged);
+	Q_OBJECT_BINDABLE_PROPERTY(MirrorWindow, QString, bAppId, &MirrorWindow::appIdChanged);
+	Q_OBJECT_BINDABLE_PROPERTY(MirrorWindow, QString, bExePath, &MirrorWindow::exePathChanged);
+	Q_OBJECT_BINDABLE_PROPERTY(MirrorWindow, quint32, bPid, &MirrorWindow::pidChanged);
+	Q_OBJECT_BINDABLE_PROPERTY(MirrorWindow, QScreen*, bScreen, &MirrorWindow::screenChanged);
+	Q_OBJECT_BINDABLE_PROPERTY(MirrorWindow, QRect, bRect, &MirrorWindow::rectChanged);
+	Q_OBJECT_BINDABLE_PROPERTY(MirrorWindow, bool, bMinimized, &MirrorWindow::minimizedChanged);
+	Q_OBJECT_BINDABLE_PROPERTY(MirrorWindow, bool, bMaximized, &MirrorWindow::maximizedChanged);
+	Q_OBJECT_BINDABLE_PROPERTY(MirrorWindow, bool, bFullscreen, &MirrorWindow::fullscreenChanged);
+	Q_OBJECT_BINDABLE_PROPERTY(MirrorWindow, bool, bActivated, &MirrorWindow::activatedChanged);
+	Q_OBJECT_BINDABLE_PROPERTY_WITH_ARGS(MirrorWindow, qint32, bDesktop, -1, &MirrorWindow::desktopChanged);
+	// clang-format on
+};
+
+class WmMirror: public QObject {
+	Q_OBJECT;
+
+public:
+	static WmMirror* instance();
+
+	[[nodiscard]] const QList<MirrorWindow*>& windows() const { return this->mWindows; }
+	[[nodiscard]] MirrorWindow* activeWindow() const { return this->mActive; }
+	[[nodiscard]] MirrorWindow* windowFor(HWND hwnd) const { return this->byHwnd.value(hwnd); }
+	[[nodiscard]] qsizetype shownDesktop() const { return this->mShown; }
+	[[nodiscard]] bool specialShown() const { return this->mSpecialShown; }
+	[[nodiscard]] HMONITOR specialMonitor() const { return this->mSpecialMonitor; }
+
+	void send(const QCborMap& command);
+
+signals:
+	void windowAdded(MirrorWindow* window);
+	void windowRemoved(MirrorWindow* window);
+	void activeWindowChanged();
+	void flushed();
+	void moveSizeStarted(MirrorWindow* window);
+	void moveSizeEnded(MirrorWindow* window);
+	void foregroundChanged(HWND hwnd, quint32 time);
+	void shownChanged();
+	void specialShownChanged();
+	void specialMembershipChanged();
+	void windowTilingChanged(MirrorWindow* window);
+	void layoutApplied();
+
+private:
+	WmMirror();
+	Q_DISABLE_COPY_MOVE(WmMirror);
+
+	void apply(const QCborMap& message);
+	[[nodiscard]] MirrorWindow* windowAt(const QCborValue& address) const;
+
+	QList<MirrorWindow*> mWindows;
+	QHash<HWND, MirrorWindow*> byHwnd;
+	MirrorWindow* mActive = nullptr;
+	qsizetype mShown = -1;
+	bool mSpecialShown = false;
+	HMONITOR mSpecialMonitor = nullptr;
+};
+
+} // namespace qs::windows

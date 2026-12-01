@@ -8,7 +8,7 @@
 #include <qtypes.h>
 #include <qvariant.h>
 
-#include "window_tracker.hpp"
+#include "../wm_mirror.hpp"
 #include "connection.hpp"
 #include "hyprland_toplevel.hpp"
 #include "monitor.hpp"
@@ -58,7 +58,7 @@ void HyprlandWorkspace::insertToplevel(HyprlandToplevel* toplevel) {
 	if (auto* window = toplevel->window()) {
 		QObject::connect(
 		    window,
-		    &qs::windows::TrackedWindow::fullscreenChanged,
+		    &qs::windows::MirrorWindow::fullscreenChanged,
 		    this,
 		    &HyprlandWorkspace::updateFullscreen
 		);

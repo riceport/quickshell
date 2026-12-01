@@ -22,7 +22,7 @@
 #include "../../../core/logcat.hpp"
 #include "../../../core/model.hpp"
 #include "../../desktopentry_backend.hpp"
-#include "window_tracker.hpp"
+#include "../../wm_mirror.hpp"
 #include "notification.hpp"
 #include "notify_send.hpp"
 #include "toast_mirror.hpp"
@@ -45,7 +45,7 @@ QString systemUriFor(const QString& aumid) {
 }
 
 bool hasWindowFor(const QString& aumid) {
-	for (auto* window: qs::windows::WindowTracker::instance()->windows()) {
+	for (auto* window: qs::windows::WmMirror::instance()->windows()) {
 		if (window->appId().compare(aumid, Qt::CaseInsensitive) == 0) return true;
 	}
 	return false;
@@ -355,7 +355,7 @@ void NotificationServer::invokeAction(Notification* notification, const QString&
 void NotificationServer::activateApp(const QString& aumid, const QString& desktopEntry) {
 	if (aumid.isEmpty()) return;
 
-	for (auto* window: qs::windows::WindowTracker::instance()->windows()) {
+	for (auto* window: qs::windows::WmMirror::instance()->windows()) {
 		if (window->appId().compare(aumid, Qt::CaseInsensitive) == 0) {
 			window->activate();
 			return;

@@ -11,7 +11,7 @@
 #include <qstring.h>
 
 #include "../../core/logcat.hpp"
-#include "window_tracker.hpp"
+#include "../wm_mirror.hpp"
 
 namespace qs::windows::sys {
 
@@ -77,8 +77,8 @@ KeyboardLayoutWatcher::KeyboardLayoutWatcher(QObject* parent): QObject(parent) {
 	QObject::connect(&this->pollTimer, &QTimer::timeout, this, &KeyboardLayoutWatcher::check);
 
 	QObject::connect(
-	    WindowTracker::instance(),
-	    &WindowTracker::foregroundChanged,
+	    WmMirror::instance(),
+	    &WmMirror::foregroundChanged,
 	    this,
 	    &KeyboardLayoutWatcher::check
 	);

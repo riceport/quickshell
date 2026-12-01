@@ -9,10 +9,8 @@
 #include <qtypes.h>
 #include <qvariant.h>
 
-#include "scratchpad.hpp"
-#include "tiling.hpp"
 #include "../wayland/toplevel.hpp"
-#include "window_tracker.hpp"
+#include "../wm_mirror.hpp"
 #include "connection.hpp"
 #include "monitor.hpp"
 #include "workspace.hpp"
@@ -22,7 +20,7 @@ using namespace qs::windows;
 
 namespace qs::hyprland::ipc {
 
-HyprlandToplevel::HyprlandToplevel(HyprlandIpc* ipc, TrackedWindow* window)
+HyprlandToplevel::HyprlandToplevel(HyprlandIpc* ipc, MirrorWindow* window)
     : QObject(ipc)
     , mAddress(window->address())
     , ipc(ipc)
@@ -45,23 +43,23 @@ HyprlandToplevel::HyprlandToplevel(HyprlandIpc* ipc, TrackedWindow* window)
 	QObject::connect(this, &HyprlandToplevel::workspaceChanged, this, &HyprlandToplevel::onWorkspaceChanged);
 
 	// clang-format off
-	QObject::connect(window, &TrackedWindow::titleChanged, this, &HyprlandToplevel::markIpcObjectDirty);
-	QObject::connect(window, &TrackedWindow::appIdChanged, this, &HyprlandToplevel::markIpcObjectDirty);
-	QObject::connect(window, &TrackedWindow::pidChanged, this, &HyprlandToplevel::markIpcObjectDirty);
-	QObject::connect(window, &TrackedWindow::rectChanged, this, &HyprlandToplevel::markIpcObjectDirty);
-	QObject::connect(window, &TrackedWindow::minimizedChanged, this, &HyprlandToplevel::markIpcObjectDirty);
-	QObject::connect(window, &TrackedWindow::maximizedChanged, this, &HyprlandToplevel::markIpcObjectDirty);
-	QObject::connect(window, &TrackedWindow::fullscreenChanged, this, &HyprlandToplevel::markIpcObjectDirty);
-	QObject::connect(window, &TrackedWindow::activatedChanged, this, &HyprlandToplevel::markIpcObjectDirty);
+	QObject::connect(window, &MirrorWindow::titleChanged, this, &HyprlandToplevel::markIpcObjectDirty);
+	QObject::connect(window, &MirrorWindow::appIdChanged, this, &HyprlandToplevel::markIpcObjectDirty);
+	QObject::connect(window, &MirrorWindow::pidChanged, this, &HyprlandToplevel::markIpcObjectDirty);
+	QObject::connect(window, &MirrorWindow::rectChanged, this, &HyprlandToplevel::markIpcObjectDirty);
+	QObject::connect(window, &MirrorWindow::minimizedChanged, this, &HyprlandToplevel::markIpcObjectDirty);
+	QObject::connect(window, &MirrorWindow::maximizedChanged, this, &HyprlandToplevel::markIpcObjectDirty);
+	QObject::connect(window, &MirrorWindow::fullscreenChanged, this, &HyprlandToplevel::markIpcObjectDirty);
+	QObject::connect(window, &MirrorWindow::activatedChanged, this, &HyprlandToplevel::markIpcObjectDirty);
 	QObject::connect(this, &HyprlandToplevel::workspaceChanged, this, &HyprlandToplevel::markIpcObjectDirty);
 	QObject::connect(this, &HyprlandToplevel::monitorChanged, this, &HyprlandToplevel::markIpcObjectDirty);
 	// clang-format on
 
 	QObject::connect(
-	    TilingManager::instance(),
-	    &TilingManager::windowTilingChanged,
+	    qs::windows::WmMirror::instance(),
+	    &qs::windows::WmMirror::windowTilingChanged,
 	    this,
-	    [this](TrackedWindow* changed) {
+	    [this](MirrorWindow* changed) {
 		    if (changed == this->mWindow) this->markIpcObjectDirty();
 	    }
 	);
@@ -213,11 +211,11 @@ void HyprlandToplevel::refreshIpcObject() {
 
 	auto fullscreen = window->fullscreen() ? 2 : (window->maximized() ? 1 : 0);
 
-	auto* tiling = TilingManager::active();
-	auto floating = tiling != nullptr ? !tiling->isTiled(window) : fullscreen == 0;
-	const auto overviewRect = tiling != nullptr && fullscreen == 0 ? tiling->overviewTileRect(window) : QRect();
+	auto tiled = window->tiled();
+	auto floating = tiled >= 0 ? tiled == 0 : fullscreen == 0;
+	const auto overviewRect = tiled >= 0 && fullscreen == 0 ? window->overviewTileRect() : QRect();
 
-	auto special = qs::windows::Scratchpad::instance()->contains(window);
+	auto special = window->special();
 	auto workspaceObject = special
 	    ? QVariantMap {{"id", -98}, {"name", QStringLiteral("special:special")}}
 	    : QVariantMap {

@@ -21,16 +21,16 @@
 
 #include "../../core/model.hpp"
 #include "../../core/qmlscreen.hpp"
-#include "../hotkeys.hpp"
 #include "../input_mask.hpp"
+#include "../shell_bridge_impl.hpp"
 #include "scratchpad.hpp"
 #include "super_drag.hpp"
 #include "tiling.hpp"
+#include "dispatcher.hpp"
 #include "util.hpp"
 #include "virtual_desktops.hpp"
 #include "wm_link.hpp"
 #include "window_tracker.hpp"
-#include "dispatcher.hpp"
 #include "hyprland_toplevel.hpp"
 #include "monitor.hpp"
 #include "workspace.hpp"
@@ -117,8 +117,10 @@ HyprlandIpc* HyprlandIpc::instance() {
 
 HyprlandIpc::HyprlandIpc()
     : mTracker(WindowTracker::instance())
-    , mDesktops(VirtualDesktops::instance())
-    , dispatcher(new Dispatcher(this)) {
+    , mDesktops(VirtualDesktops::instance()) {
+	qs::windows::setEventPublisher([this](const QByteArray& name, const QByteArray& data) {
+		this->emitEvent(name, data);
+	});
 	QObject::connect(WmLink::instance(), &WmLink::dispatchRequested, this, &HyprlandIpc::dispatch);
 	WmLink::instance()->start();
 	this->geometryTimer.setSingleShot(true);
@@ -200,10 +202,6 @@ HyprlandIpc::HyprlandIpc()
 		}
 	});
 
-	QObject::connect(this, &HyprlandIpc::dispatchGlobal, this, [](const QString& name) {
-		qs::windows::hotkeys::HotkeyManager::instance()->triggerGlobal(name);
-	});
-
 	if (auto* app = qobject_cast<QGuiApplication*>(QGuiApplication::instance())) {
 		QObject::connect(app, &QGuiApplication::screenAdded, this, &HyprlandIpc::onScreensChanged);
 		QObject::connect(app, &QGuiApplication::screenRemoved, this, &HyprlandIpc::onScreensChanged);
@@ -219,7 +217,7 @@ HyprlandIpc::HyprlandIpc()
 	emit this->connected();
 }
 
-void HyprlandIpc::dispatch(const QString& request) { this->dispatcher->dispatch(request); }
+void HyprlandIpc::dispatch(const QString& request) { Dispatcher::instance()->dispatch(request); }
 
 ObjectModel<HyprlandMonitor>* HyprlandIpc::monitors() { return &this->mMonitors; }
 ObjectModel<HyprlandWorkspace>* HyprlandIpc::workspaces() { return &this->mWorkspaces; }

@@ -1,6 +1,5 @@
 qt_add_library(quickshell-windows-hyprland STATIC
 	connection.cpp
-	dispatcher.cpp
 	monitor.cpp
 	workspace.cpp
 	hyprland_toplevel.cpp

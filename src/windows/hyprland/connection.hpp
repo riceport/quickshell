@@ -26,7 +26,6 @@ namespace qs::hyprland::ipc {
 class HyprlandMonitor;
 class HyprlandWorkspace;
 class HyprlandToplevel;
-class Dispatcher;
 
 } // namespace qs::hyprland::ipc
 
@@ -124,8 +123,6 @@ signals:
 	void focusedWorkspaceChanged();
 	void activeToplevelChanged();
 
-	void dispatchGlobal(const QString& name);
-
 	void toplevelAdded(HyprlandToplevel* toplevel);
 
 private slots:
@@ -156,7 +153,6 @@ private:
 
 	qs::windows::WindowTracker* mTracker = nullptr;
 	qs::windows::VirtualDesktops* mDesktops = nullptr;
-	Dispatcher* dispatcher = nullptr;
 
 	ObjectModel<HyprlandMonitor> mMonitors {this};
 	QList<HyprlandWorkspace*> mAllWorkspaces;

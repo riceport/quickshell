@@ -44,6 +44,23 @@ using qs::ipc::IpcClient;
 
 namespace {
 
+#ifdef _WIN32
+QString finalPath(const QString& path) {
+	auto* handle = CreateFileW(reinterpret_cast<const wchar_t*>(QDir::toNativeSeparators(path).utf16()), 0,
+	                           FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+	                           FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+	if (handle == INVALID_HANDLE_VALUE) return {};
+	wchar_t buffer[32768];
+	const auto length = GetFinalPathNameByHandleW(handle, buffer, 32768, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+	CloseHandle(handle);
+	if (length == 0 || length >= 32768) return {};
+	auto result = QString::fromWCharArray(buffer, static_cast<qsizetype>(length));
+	if (result.startsWith(QStringLiteral("\\\\?\\UNC\\"))) result = QStringLiteral("\\\\") + result.mid(8);
+	else if (result.startsWith(QStringLiteral("\\\\?\\"))) result = result.mid(4);
+	return QDir::fromNativeSeparators(result);
+}
+#endif
+
 QList<QString> configBaseDirs() {
 #ifdef _WIN32
 	auto configHome = qEnvironmentVariable("XDG_CONFIG_HOME");
@@ -179,6 +196,12 @@ int locateConfigFile(CommandState& cmd, QString& path) {
 	}
 
 rpath:
+#ifdef _WIN32
+	if (auto real = finalPath(path); !real.isEmpty()) {
+		path = real;
+		return 0;
+	}
+#endif
 	path = QFileInfo(path).absoluteFilePath();
 	return 0;
 }

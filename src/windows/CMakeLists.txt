@@ -9,7 +9,10 @@ endif()
 set(RICEPORT_WINDOW_MANAGER_TESTS OFF CACHE BOOL "" FORCE)
 add_subdirectory("${RICEPORT_WM_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/riceport-wm")
 include_directories("${RICEPORT_WM_SOURCE_DIR}/src")
-set_target_properties(riceport-wm riceport-window-helper PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+set_target_properties(riceport-wm riceport-window-helper riceport-window-park PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+if (TARGET riceport-dwm-clip)
+	set_target_properties(riceport-dwm-clip riceport-dwm-clip-host riceport-dwm-clip-geometry-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+endif()
 install(TARGETS riceport-wm RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 qt_add_library(quickshell-windows STATIC
@@ -148,53 +151,6 @@ if (CRASH_HANDLER)
 endif()
 
 add_library(quickshell-windows-init OBJECT init.cpp animation_timing.cpp)
-
-add_library(quickshell-window-park SHARED park_hook/park_hook.cpp)
-set_target_properties(quickshell-window-park PROPERTIES OUTPUT_NAME qs-window-park RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-string(TOLOWER "${CMAKE_C_COMPILER_ARCHITECTURE_ID}" park_arch)
-if (park_arch STREQUAL "x64")
-	target_sources(quickshell-window-park PRIVATE
-		park_hook/minhook/src/buffer.c
-		park_hook/minhook/src/hook.c
-		park_hook/minhook/src/trampoline.c
-		park_hook/minhook/src/hde/hde64.c
-	)
-	target_include_directories(quickshell-window-park PRIVATE park_hook/minhook/include)
-	target_compile_definitions(quickshell-window-park PRIVATE QS_PARK_HAS_MINHOOK)
-endif()
-target_compile_definitions(quickshell-window-park PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(quickshell-window-park PRIVATE user32 advapi32 comctl32)
-
-if (park_arch STREQUAL "x64")
-	add_library(quickshell-dwm-clip SHARED
-		dwm_clip/clip_dll.cpp
-		park_hook/minhook/src/buffer.c
-		park_hook/minhook/src/hook.c
-		park_hook/minhook/src/trampoline.c
-		park_hook/minhook/src/hde/hde64.c
-	)
-	set_target_properties(quickshell-dwm-clip PROPERTIES
-		OUTPUT_NAME qs-dwm-clip RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-	target_include_directories(quickshell-dwm-clip PRIVATE
-		park_hook/minhook/include park_hook/minhook/src/hde)
-	target_compile_definitions(quickshell-dwm-clip PRIVATE
-		UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-	target_link_libraries(quickshell-dwm-clip PRIVATE user32 advapi32)
-
-	add_executable(quickshell-dwm-clip-host
-		dwm_clip/clip_host.cpp dwm_clip/symbols.cpp park_hook/minhook/src/hde/hde64.c)
-	set_target_properties(quickshell-dwm-clip-host PROPERTIES
-		OUTPUT_NAME qs-dwm-clip-host RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-	target_include_directories(quickshell-dwm-clip-host PRIVATE park_hook/minhook/src/hde)
-	target_compile_definitions(quickshell-dwm-clip-host PRIVATE
-		UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-	target_link_libraries(quickshell-dwm-clip-host PRIVATE dbghelp winhttp advapi32 shell32 ole32)
-
-	add_executable(quickshell-dwm-clip-geometry-test dwm_clip/geometry_test.cpp)
-	target_compile_definitions(quickshell-dwm-clip-geometry-test PRIVATE
-		UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-endif()
-
 
 target_link_libraries(quickshell-windows PRIVATE
 	Riceport::WindowManager

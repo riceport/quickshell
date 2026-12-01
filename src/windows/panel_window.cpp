@@ -1432,7 +1432,6 @@ bool WinPanelWindow::handleNativeMessage(MSG* msg, qintptr* result) {
 	case WM_SYSCOLORCHANGE:
 		if (auto* manager = BlurManager::instance()) manager->scheduleSystemCheck();
 		if (msg->message == WM_SETTINGCHANGE && msg->wParam == SPI_SETWORKAREA) {
-			invalidateExpectedWorkAreas();
 			this->appBar.invalidatePosition();
 			this->scheduleUpdateDimensions();
 			WmMirror::instance()->workAreaChanged(false);

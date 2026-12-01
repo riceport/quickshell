@@ -34,8 +34,10 @@ qt_add_library(quickshell-windows STATIC
 	window_tracker.cpp
 	park_hook_host.cpp
 	tiling.cpp
+	tiling_qml.cpp
 	window_decorations.cpp
 	window_manager.cpp
+	window_manager_qml.cpp
 	window_rules.cpp
 	inactive_dim.cpp
 	kill_mode.cpp
@@ -54,6 +56,7 @@ qt_add_library(quickshell-windows STATIC
 	window_motion.cpp
 	native_corners.cpp
 	super_drag.cpp
+	super_drag_qml.cpp
 	taskbar.cpp
 	capture.cpp
 	desktop_host.cpp

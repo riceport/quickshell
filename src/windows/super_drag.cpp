@@ -850,9 +850,6 @@ void SuperDragManager::onHover(POINT point, bool byLayout) {
 	forceForegroundWindow(root);
 }
 
-bool SuperDrag::focusFollowsMouse() const { return SuperDragManager::instance()->focusFollowsMouse(); }
-void SuperDrag::setFocusFollowsMouse(bool enabled) { SuperDragManager::instance()->setFocusFollowsMouse(enabled); }
-
 bool SuperDragManager::startWorker() {
 	if (this->workerRunning) return true;
 
@@ -1177,23 +1174,5 @@ void SuperDragManager::finishGuiDrag(const POINT* delta) {
 		WindowTracker::instance()->noteMoveSize(drag.hwnd, false);
 	}
 }
-
-SuperDrag::SuperDrag(QObject* parent): QObject(parent) {
-	QObject::connect(
-	    SuperDragManager::instance(),
-	    &SuperDragManager::focusFollowsMouseChanged,
-	    this,
-	    &SuperDrag::focusFollowsMouseChanged
-	);
-	QObject::connect(
-	    SuperDragManager::instance(),
-	    &SuperDragManager::enabledChanged,
-	    this,
-	    &SuperDrag::enabledChanged
-	);
-}
-
-bool SuperDrag::enabled() const { return SuperDragManager::instance()->enabled(); }
-void SuperDrag::setEnabled(bool enabled) { SuperDragManager::instance()->setEnabled(enabled); }
 
 } // namespace qs::windows

@@ -16,6 +16,7 @@ namespace qs {
 [[nodiscard]] QProcessEnvironment linuxEnvironment(const QProcessEnvironment& base);
 [[nodiscard]] QString linuxEnvironmentValue(const QString& name);
 void resolveLinuxCommand(QString& program, QStringList& arguments, const QProcessEnvironment& env);
+void prepareLinuxCommand(QProcess& process, QString& program, QStringList& arguments);
 #endif
 
 } // namespace qs

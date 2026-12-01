@@ -25,6 +25,7 @@
 #include <psapi.h>
 #include <winternl.h>
 
+#include "common.hpp"
 #include "instanceinfo.hpp"
 #include "linuxprofile.hpp"
 #endif
@@ -342,6 +343,25 @@ void resolveLinuxCommand(QString& program, QStringList& arguments, const QProces
 	if (resolved.isEmpty()) return;
 	arguments = interpreter.sliced(1) + QStringList {program} + arguments;
 	program = resolved;
+}
+
+void prepareLinuxCommand(QProcess& process, QString& program, QStringList& arguments) {
+	auto env = process.processEnvironment();
+	resolveLinuxCommand(program, arguments, env);
+	const auto resolved = QDir::cleanPath(QFileInfo(program).absoluteFilePath());
+	const auto inside = [&resolved](const QString& dir) {
+		return resolved.startsWith(QDir::cleanPath(dir) + u'/', Qt::CaseInsensitive);
+	};
+	if (!QFileInfo(program).isAbsolute() || inside(linuxRoot()) || inside(QCoreApplication::applicationDirPath())) return;
+	const auto& initial = Common::INITIAL_ENVIRONMENT;
+	for (const auto& name: {QStringLiteral("HOME"), QStringLiteral("XDG_CONFIG_HOME"), QStringLiteral("XDG_STATE_HOME"),
+	                        QStringLiteral("XDG_CACHE_HOME"), QStringLiteral("XDG_DATA_HOME")})
+	{
+		if (env.value(name) != linuxEnvironmentValue(name)) continue;
+		if (initial.contains(name)) env.insert(name, initial.value(name));
+		else env.remove(name);
+	}
+	process.setProcessEnvironment(env);
 }
 
 bool readVirtualLinuxFile(const QString& path, QByteArray& data) {

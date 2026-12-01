@@ -222,7 +222,7 @@ void Process::startProcessIfReady() {
 		args->flags &= ~static_cast<DWORD>(CREATE_NEW_CONSOLE);
 		args->flags |= CREATE_NO_WINDOW;
 	});
-	qs::resolveLinuxCommand(cmd, args, this->process->processEnvironment());
+	qs::prepareLinuxCommand(*this->process, cmd, args);
 #endif
 	this->process->start(cmd, args);
 }
@@ -259,7 +259,7 @@ void Process::startDetached() {
 
 	this->setupEnvironment(&process);
 #ifdef _WIN32
-	qs::resolveLinuxCommand(cmd, args, process.processEnvironment());
+	qs::prepareLinuxCommand(process, cmd, args);
 #endif
 	process.setProgram(cmd);
 	process.setArguments(args);

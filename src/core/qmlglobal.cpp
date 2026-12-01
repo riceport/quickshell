@@ -330,7 +330,7 @@ void QuickshellGlobal::execDetached(const qs::io::process::ProcessContext& conte
 	QProcess process;
 	qs::io::process::setupProcessEnvironment(&process, context.clearEnvironment, context.environment);
 #ifdef _WIN32
-	qs::resolveLinuxCommand(cmd, args, process.processEnvironment());
+	qs::prepareLinuxCommand(process, cmd, args);
 #endif
 
 	if (!context.workingDirectory.isEmpty()) {

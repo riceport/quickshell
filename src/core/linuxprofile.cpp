@@ -4,13 +4,9 @@
 #include <cstddef>
 
 #include <qbytearray.h>
-#include <qcryptographichash.h>
 #include <qdir.h>
 #include <qfile.h>
 #include <qfileinfo.h>
-#include <qjsonarray.h>
-#include <qjsondocument.h>
-#include <qjsonobject.h>
 #include <qstandardpaths.h>
 #include <qt_windows.h>
 #include <winioctl.h>
@@ -89,66 +85,86 @@ void writeDefault(const QString& path, const QByteArray& data) {
 	if (file.open(QIODevice::WriteOnly | QIODevice::NewOnly)) file.write(data);
 }
 
-QByteArray tomlPath(const QString& path) {
-	QJsonArray array {path};
-	auto json = QJsonDocument(array).toJson(QJsonDocument::Compact);
-	return json.mid(1, json.size() - 2);
+bool copyTree(const QString& from, const QString& to) {
+	const QDir source(from);
+	if (!source.exists()) return false;
+	QDir().mkpath(to);
+	for (const auto& entry: source.entryInfoList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot | QDir::System)) {
+		const auto target = QDir(to).filePath(entry.fileName());
+		if (entry.isDir() && !entry.isSymLink()) copyTree(entry.filePath(), target);
+		else if (!QFileInfo::exists(target)) QFile::copy(entry.filePath(), target);
+	}
+	return true;
 }
 
-void prepareMatugen(const QDir& config, const QDir& state) {
-	const auto directory = QDir(config.filePath(QStringLiteral("matugen")));
-	const auto palette = directory.filePath(QStringLiteral("riceport-colors.json"));
-	if (!QDir().mkpath(directory.path())) return;
-	QJsonObject colors;
-	const auto roles = QByteArray(
-	    "background error error_container inverse_on_surface inverse_primary inverse_surface on_background on_error "
-	    "on_error_container on_primary on_primary_container on_primary_fixed on_primary_fixed_variant on_secondary "
-	    "on_secondary_container on_secondary_fixed on_secondary_fixed_variant on_surface on_surface_variant on_tertiary "
-	    "on_tertiary_container on_tertiary_fixed on_tertiary_fixed_variant outline outline_variant primary primary_container "
-	    "primary_fixed primary_fixed_dim scrim secondary secondary_container secondary_fixed secondary_fixed_dim shadow surface "
-	    "surface_bright surface_container surface_container_high surface_container_highest surface_container_low "
-	    "surface_container_lowest surface_dim surface_tint surface_variant tertiary tertiary_container tertiary_fixed tertiary_fixed_dim"
-	);
-	for (const auto& role: roles.split(' ')) {
-		colors.insert(QString::fromLatin1(role), QString::fromLatin1("{{ colors." + role + ".default.hex }}"));
+QString userDirsFile(const QHash<QString, QString>& dirs) {
+	QString text;
+	for (auto it = dirs.cbegin(); it != dirs.cend(); ++it) {
+		text += QStringLiteral("XDG_%1_DIR=\"$HOME/%2\"\n").arg(it.key(), it.value());
 	}
-	writeDefault(palette, QJsonDocument(colors).toJson());
-	writeDefault(directory.filePath(QStringLiteral("config.toml")),
-	             "[config]\n\n[config.wallpaper]\nset = false\ncommand = \"\"\n\n[templates.quickshell]\ninput_path = " + tomlPath(palette)
-	                 + "\noutput_path = " + tomlPath(state.filePath(QStringLiteral("user/generated/colors.json"))) + "\n");
+	return text;
 }
 
 }
 
 QHash<QString, QString> linuxProfilePaths(const QString& root, const QString& configPath) {
 	QHash<QString, QString> paths;
-	const QDir xdg(root + QStringLiteral("/riceport/xdg"));
-	const QDir state(QStandardPaths::writableLocation(QStandardPaths::StateLocation));
-	const QDir cache(QStandardPaths::writableLocation(QStandardPaths::CacheLocation));
-	const QDir config(QStandardPaths::writableLocation(QStandardPaths::ConfigLocation));
-	const auto stateHome = xdg.filePath(QStringLiteral("state"));
-	const auto cacheHome = xdg.filePath(QStringLiteral("cache"));
+	const auto user = qEnvironmentVariable("USERNAME", QStringLiteral("user"));
+	const QDir home(root + QStringLiteral("/home/") + user);
+	const auto created = !home.exists();
+	if (!QDir().mkpath(home.path())) return paths;
+	if (created) copyTree(root + QStringLiteral("/etc/skel"), home.path());
 
-	if (QDir().mkpath(state.filePath(QStringLiteral("user/generated")))
-	    && junction(stateHome + QStringLiteral("/quickshell"), state.path())) {
-		paths.insert(QStringLiteral("XDG_STATE_HOME"), stateHome);
+	const QHash<QString, QString> userDirs {
+	    {QStringLiteral("DESKTOP"), QStringLiteral("Desktop")},
+	    {QStringLiteral("DOCUMENTS"), QStringLiteral("Documents")},
+	    {QStringLiteral("DOWNLOAD"), QStringLiteral("Downloads")},
+	    {QStringLiteral("MUSIC"), QStringLiteral("Music")},
+	    {QStringLiteral("PICTURES"), QStringLiteral("Pictures")},
+	    {QStringLiteral("VIDEOS"), QStringLiteral("Videos")},
+	};
+	const QHash<QString, QStandardPaths::StandardLocation> windowsDirs {
+	    {QStringLiteral("DESKTOP"), QStandardPaths::DesktopLocation},
+	    {QStringLiteral("DOCUMENTS"), QStandardPaths::DocumentsLocation},
+	    {QStringLiteral("DOWNLOAD"), QStandardPaths::DownloadLocation},
+	    {QStringLiteral("MUSIC"), QStandardPaths::MusicLocation},
+	    {QStringLiteral("PICTURES"), QStandardPaths::PicturesLocation},
+	    {QStringLiteral("VIDEOS"), QStandardPaths::MoviesLocation},
+	};
+	for (auto it = userDirs.cbegin(); it != userDirs.cend(); ++it) {
+		const auto target = QStandardPaths::writableLocation(windowsDirs.value(it.key()));
+		if (!target.isEmpty() && QFileInfo(target).isDir()) junction(home.filePath(it.value()), target);
 	}
-	if (QDir().mkpath(cache.path()) && junction(cacheHome + QStringLiteral("/quickshell"), cache.path())) {
-		paths.insert(QStringLiteral("XDG_CACHE_HOME"), cacheHome);
-	}
-	if (configPath.isEmpty()) return paths;
 
-	const auto id = QCryptographicHash::hash(configPath.toUtf8(), QCryptographicHash::Sha256).toHex().first(20);
-	const QDir configHome(xdg.filePath(QStringLiteral("config/") + QString::fromLatin1(id)));
-	const auto shell = QFileInfo(configPath).absolutePath();
-	if (!junction(configHome.filePath(QStringLiteral("quickshell/ii")), shell)) return paths;
-	for (const auto& name: {QStringLiteral("illogical-impulse"), QStringLiteral("matugen"), QStringLiteral("hypr")}) {
-		const auto target = config.filePath(name);
-		if (!QDir().mkpath(target) || !junction(configHome.filePath(name), target)) return paths;
+	const auto config = home.filePath(QStringLiteral(".config"));
+	const auto state = home.filePath(QStringLiteral(".local/state"));
+	const auto cache = home.filePath(QStringLiteral(".cache"));
+	const auto data = home.filePath(QStringLiteral(".local/share"));
+	for (const auto& dir: {config, state, cache, data}) QDir().mkpath(dir);
+	writeDefault(QDir(config).filePath(QStringLiteral("user-dirs.dirs")), userDirsFile(userDirs).toUtf8());
+
+	const QDir quickshellConfig(QStandardPaths::writableLocation(QStandardPaths::ConfigLocation));
+	const QDir quickshellState(QStandardPaths::writableLocation(QStandardPaths::StateLocation));
+	const QDir quickshellCache(QStandardPaths::writableLocation(QStandardPaths::CacheLocation));
+	QDir().mkpath(quickshellState.filePath(QStringLiteral("user/generated")));
+	QDir().mkpath(quickshellCache.path());
+	QDir().mkpath(quickshellConfig.filePath(QStringLiteral("illogical-impulse")));
+	junction(state + QStringLiteral("/quickshell"), quickshellState.path());
+	junction(cache + QStringLiteral("/quickshell"), quickshellCache.path());
+	junction(config + QStringLiteral("/illogical-impulse"), quickshellConfig.filePath(QStringLiteral("illogical-impulse")));
+
+	if (!configPath.isEmpty()) {
+		const QFileInfo shell(QFileInfo(configPath).absolutePath());
+		const auto shells = QDir(config).filePath(QStringLiteral("quickshell"));
+		const auto inside = QDir::cleanPath(shell.absoluteFilePath()).startsWith(QDir::cleanPath(shells) + u'/', Qt::CaseInsensitive);
+		if (!inside) junction(QDir(shells).filePath(shell.fileName()), shell.absoluteFilePath());
 	}
-	QDir().mkpath(config.filePath(QStringLiteral("hypr/custom/scripts")));
-	prepareMatugen(config, state);
-	paths.insert(QStringLiteral("XDG_CONFIG_HOME"), configHome.path());
+
+	paths.insert(QStringLiteral("HOME"), QDir::toNativeSeparators(home.path()));
+	paths.insert(QStringLiteral("XDG_CONFIG_HOME"), QDir::toNativeSeparators(config));
+	paths.insert(QStringLiteral("XDG_STATE_HOME"), QDir::toNativeSeparators(state));
+	paths.insert(QStringLiteral("XDG_CACHE_HOME"), QDir::toNativeSeparators(cache));
+	paths.insert(QStringLiteral("XDG_DATA_HOME"), QDir::toNativeSeparators(data));
 	return paths;
 }
 

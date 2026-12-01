@@ -1,3 +1,13 @@
+set(RICEPORT_WM_SOURCE_DIR "${PROJECT_SOURCE_DIR}/external/riceport-wm" CACHE PATH "riceport-wm checkout that provides the window layout engine and riceport-wm.exe")
+if (NOT EXISTS "${RICEPORT_WM_SOURCE_DIR}/CMakeLists.txt")
+	message(FATAL_ERROR "riceport-wm not found at ${RICEPORT_WM_SOURCE_DIR}: run git submodule update --init or set RICEPORT_WM_SOURCE_DIR")
+endif()
+set(RICEPORT_WINDOW_MANAGER_TESTS OFF CACHE BOOL "" FORCE)
+add_subdirectory("${RICEPORT_WM_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/riceport-wm")
+include_directories("${RICEPORT_WM_SOURCE_DIR}/src")
+set_target_properties(riceport-wm PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+install(TARGETS riceport-wm RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+
 qt_add_library(quickshell-windows STATIC
 	util.cpp
 	elevated_helper/client.cpp
@@ -17,7 +27,6 @@ qt_add_library(quickshell-windows STATIC
 	virtual_desktops.cpp
 	window_tracker.cpp
 	park_hook_host.cpp
-	tiling_layout.cpp
 	tiling.cpp
 	window_decorations.cpp
 	window_manager.cpp
@@ -195,6 +204,7 @@ target_compile_definitions(quickshell-window-helper PRIVATE UNICODE _UNICODE WIN
 target_link_libraries(quickshell-window-helper PRIVATE advapi32 user32 ole32)
 
 target_link_libraries(quickshell-windows PRIVATE
+	Riceport::WindowLayout
 	Qt::Quick
 	Qt::QuickPrivate
 	Qt::Network

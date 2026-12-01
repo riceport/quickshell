@@ -37,14 +37,6 @@ qt_add_executable(screenshot_jobs_test
 target_include_directories(screenshot_jobs_test PRIVATE ${QS_WINDOWS_SRC}/system)
 target_link_libraries(screenshot_jobs_test PRIVATE Qt6::Gui Qt6::Test)
 
-qt_add_executable(tiling_layout_test
-	tiling_layout_test.cpp
-	${QS_WINDOWS_SRC}/tiling_layout.cpp
-)
-
-target_include_directories(tiling_layout_test PRIVATE ${QS_WINDOWS_SRC})
-target_link_libraries(tiling_layout_test PRIVATE Qt6::Core Qt6::Test)
-
 qt_add_executable(touchpad_swipe_test
 	touchpad_swipe_test.cpp
 	${QS_WINDOWS_SRC}/touchpad_swipe.cpp
@@ -84,14 +76,6 @@ target_link_libraries(scratchpad_phase_test PRIVATE Qt6::Core Qt6::Test)
 qt_add_executable(dim_plan_test dim_plan_test.cpp ${QS_WINDOWS_SRC}/dim_plan.cpp)
 target_include_directories(dim_plan_test PRIVATE ${QS_WINDOWS_SRC})
 target_link_libraries(dim_plan_test PRIVATE Qt6::Core Qt6::Gui Qt6::Test)
-
-qt_add_executable(dwindle_fuzz_test
-	dwindle_fuzz_test.cpp
-	${QS_WINDOWS_SRC}/tiling_layout.cpp
-)
-
-target_include_directories(dwindle_fuzz_test PRIVATE ${QS_WINDOWS_SRC})
-target_link_libraries(dwindle_fuzz_test PRIVATE Qt6::Core Qt6::Test)
 
 qt_add_executable(tile_state_test tile_state_test.cpp)
 target_include_directories(tile_state_test PRIVATE ${QS_WINDOWS_SRC})

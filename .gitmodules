@@ -1,0 +1,3 @@
+[submodule "external/riceport-wm"]
+	path = external/riceport-wm
+	url = https://github.com/riceport/riceport-wm.git

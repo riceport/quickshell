@@ -15,6 +15,7 @@
 #include <qtypes.h>
 #include <qurl.h>
 
+#include "localpath.hpp"
 #include "logcat.hpp"
 
 QS_LOGGING_CATEGORY(logQsIntercept, "quickshell.interceptor", QtWarningMsg);
@@ -29,6 +30,14 @@ QUrl QsUrlInterceptor::intercept(
 	if (url.scheme().length() == 1 && url.scheme().at(0).isLetter()) {
 		url = QUrl::fromLocalFile(url.scheme() % u':' % url.path(QUrl::FullyDecoded));
 		qCDebug(logQsIntercept) << "Rewrote drive path" << originalUrl << "to" << url;
+	}
+
+	if (url.isLocalFile()) {
+		auto local = url.toLocalFile();
+		if (local.startsWith('/') && !local.startsWith(QStringLiteral("//"))) {
+			url = QUrl::fromLocalFile(qs::localPath(local));
+			qCDebug(logQsIntercept) << "Rewrote Linux path" << originalUrl << "to" << url;
+		}
 	}
 #endif
 

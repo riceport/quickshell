@@ -111,6 +111,23 @@ void FileViewReader::read(
 ) {
 	qCDebug(logFileView) << "Reader started for" << state.path;
 
+#ifdef _WIN32
+	if (qs::isVirtualLinuxPath(state.path)) {
+		QByteArray data;
+		state.exists = qs::readVirtualLinuxFile(state.path, data);
+		if (!state.exists) {
+			if (state.printErrors) {
+				qmlWarning(view) << "Read of " << state.path << " failed: File does not exist.";
+			}
+			state.error = FileViewError::FileNotFound;
+			return;
+		}
+		state.data = data;
+		if (doStringConversion) state.data.operator const QString&();
+		return;
+	}
+#endif
+
 	auto info = QFileInfo(state.path);
 	state.exists = info.exists();
 

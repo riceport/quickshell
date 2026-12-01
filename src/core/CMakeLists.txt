@@ -18,6 +18,7 @@ qt_add_library(quickshell-core STATIC
 	scan.cpp
 	scanenv.cpp
 	qsintercept.cpp
+	localpath.cpp
 	qmlcache.cpp
 	incubator.cpp
 	lazyloader.cpp
@@ -67,7 +68,7 @@ install_qml_module(quickshell-core)
 target_link_libraries(quickshell-core PRIVATE Qt::Quick Qt::QuickPrivate Qt::Widgets quickshell-build)
 
 if (WIN32)
-	target_link_libraries(quickshell-core PRIVATE user32)
+	target_link_libraries(quickshell-core PRIVATE user32 iphlpapi psapi)
 else()
 	target_link_libraries(quickshell-core PRIVATE PkgConfig::libdrm)
 endif()

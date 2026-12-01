@@ -126,6 +126,7 @@ target_include_directories(quickshell-windows PRIVATE
 
 add_subdirectory(wayland)
 add_subdirectory(services)
+add_subdirectory(compat)
 add_subdirectory(hyprland)
 add_subdirectory(bluetooth)
 add_subdirectory(third_party/material_color)

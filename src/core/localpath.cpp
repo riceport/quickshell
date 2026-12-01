@@ -5,6 +5,7 @@
 
 #ifdef _WIN32
 #include <qbytearray.h>
+#include <qcoreapplication.h>
 #include <qdatetime.h>
 #include <qdir.h>
 #include <qfile.h>
@@ -13,6 +14,7 @@
 #include <qlist.h>
 #include <qglobal.h>
 #include <qstandardpaths.h>
+#include <qsysinfo.h>
 
 #include <winsock2.h>
 #include <ws2ipdef.h>
@@ -222,7 +224,16 @@ QHash<QString, QString> linuxVariables() {
 		auto runtime = linuxRoot() + QStringLiteral("/run/user/1000");
 		QDir().mkpath(runtime);
 		QDir().mkpath(linuxRoot() + QStringLiteral("/tmp"));
+		const auto hostName = QSysInfo::machineHostName().toUtf8();
+		if (!hostName.isEmpty()) {
+			const QDir etc(linuxRoot() + QStringLiteral("/etc"));
+			QFile hostname(etc.filePath(QStringLiteral("hostname")));
+			if (etc.exists() && hostname.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+				hostname.write(hostName + '\n');
+			}
+		}
 		return QHash<QString, QString> {
+		    {QStringLiteral("RICEPORT_ROOT"), QDir::toNativeSeparators(linuxRoot())},
 		    {QStringLiteral("HOME"), home},
 		    {QStringLiteral("USER"), windowsUser()},
 		    {QStringLiteral("LOGNAME"), windowsUser()},
@@ -243,7 +254,12 @@ QHash<QString, QString> linuxVariables() {
 }
 
 QStringList linuxPathDirectories() {
-	return {nativeRoot(QStringLiteral("/riceport/bin")), nativeRoot(QStringLiteral("/usr/bin")), nativeRoot(QStringLiteral("/ucrt64/bin"))};
+	return {
+	    nativeRoot(QStringLiteral("/riceport/bin")),
+	    nativeRoot(QStringLiteral("/usr/bin")),
+	    nativeRoot(QStringLiteral("/ucrt64/bin")),
+	    QDir::toNativeSeparators(QCoreApplication::applicationDirPath()),
+	};
 }
 
 } // namespace

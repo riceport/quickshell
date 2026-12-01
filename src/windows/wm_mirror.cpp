@@ -151,6 +151,8 @@ void WmMirror::dispatch(const QString& request) {
 	this->send({{QStringLiteral("t"), QStringLiteral("dispatch")}, {QStringLiteral("r"), request}});
 }
 
+void WmMirror::mouseHookInstalled() { this->send({{QStringLiteral("t"), QStringLiteral("shellMouseHook")}}); }
+
 void WmMirror::relayout() { this->send({{QStringLiteral("t"), QStringLiteral("relayout")}}); }
 
 void WmMirror::expectBarSpace(const QString& screenName, bool top, int reserved) {

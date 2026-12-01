@@ -129,6 +129,7 @@ public:
 	[[nodiscard]] QVariant setting(const QString& key) const { return this->settings.value(key); }
 	void configure(const QString& key, const QVariant& value);
 	void relayout();
+	void mouseHookInstalled();
 	void dispatch(const QString& request);
 	void expectBarSpace(const QString& screenName, bool top, int reserved);
 	void setTouchpadFingers(bool four, bool three);

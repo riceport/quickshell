@@ -17,7 +17,7 @@
 #include <windowsx.h>
 
 #include "desktop_drop.hpp"
-#include "super_drag.hpp"
+#include "wm_mirror.hpp"
 #include "util.hpp"
 
 namespace qs::windows {
@@ -30,6 +30,7 @@ constexpr UINT WM_QS_CURSOR_MOVED = WM_APP + 1;
 constexpr UINT WM_QS_BUTTON_PRESSED = WM_APP + 2;
 constexpr UINT WM_QS_HOOK_FAILED = WM_APP + 3;
 constexpr UINT WM_QS_MONITOR_CHANGED = WM_APP + 4;
+constexpr UINT WM_QS_HOOK_READY = WM_APP + 5;
 constexpr auto MESSAGE_WINDOW_CLASS = L"QuickshellInputMaskTracker";
 constexpr int CURSOR_INTERVAL_MS = 33;
 
@@ -513,13 +514,14 @@ void InputMaskTracker::hookThreadMain(quint32 generation) {
 		return;
 	}
 
+	if (auto* target = hookTarget.load()) PostMessageW(target, WM_QS_HOOK_READY, 0, 0);
+
 	while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
 		TranslateMessage(&msg);
 		DispatchMessageW(&msg);
 	}
 
 	UnhookWindowsHookEx(hook);
-	SuperDragManager::onHookStopped();
 }
 
 LRESULT CALLBACK InputMaskTracker::mouseHookProc(int code, WPARAM wParam, LPARAM lParam) {
@@ -533,7 +535,6 @@ LRESULT CALLBACK InputMaskTracker::mouseHookProc(int code, WPARAM wParam, LPARAM
 
 		if (cursorWakeDue() || masksNeedEvaluation(info->pt)) wakeTracker();
 
-		if (SuperDragManager::onMouseHook(wParam, info)) return 1;
 		DesktopDropManager::onMouseHook(wParam, info);
 
 		auto button = wParam == WM_LBUTTONDOWN || wParam == WM_RBUTTONDOWN || wParam == WM_MBUTTONDOWN
@@ -570,6 +571,11 @@ InputMaskTracker::messageWindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
 
 	if (msg == WM_QS_MONITOR_CHANGED) {
 		emit InputMaskTracker::instance()->cursorMonitorChanged(static_cast<quintptr>(wParam));
+		return 0;
+	}
+
+	if (msg == WM_QS_HOOK_READY) {
+		WmMirror::instance()->mouseHookInstalled();
 		return 0;
 	}
 

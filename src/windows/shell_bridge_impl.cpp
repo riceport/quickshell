@@ -90,9 +90,6 @@ void launchCommandLine(const QString& line) {
 
 class QuickshellBridge: public ShellBridge {
 public:
-	void acquireMouseHook() override { InputMaskTracker::instance()->acquireHook(); }
-	void releaseMouseHook() override { InputMaskTracker::instance()->releaseHook(); }
-	bool mouseHookActive() override { return InputMaskTracker::instance()->hookActive(); }
 
 	void noteWindowExe(const QString& appId, const QString& exePath) override {
 		WindowsDesktopEntryBackend::noteWindowExe(appId, exePath);

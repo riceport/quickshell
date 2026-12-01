@@ -28,6 +28,7 @@
 #include "../tiling.hpp"
 #include "../util.hpp"
 #include "../virtual_desktops.hpp"
+#include "wm_link.hpp"
 #include "../window_tracker.hpp"
 #include "dispatcher.hpp"
 #include "hyprland_toplevel.hpp"
@@ -118,6 +119,8 @@ HyprlandIpc::HyprlandIpc()
     : mTracker(WindowTracker::instance())
     , mDesktops(VirtualDesktops::instance())
     , dispatcher(new Dispatcher(this)) {
+	QObject::connect(WmLink::instance(), &WmLink::dispatchRequested, this, &HyprlandIpc::dispatch);
+	WmLink::instance()->start();
 	this->geometryTimer.setSingleShot(true);
 	QObject::connect(&this->geometryTimer, &QTimer::timeout, this, &HyprlandIpc::emitGeometryEvent);
 	this->layoutTimer.setSingleShot(true);
@@ -353,6 +356,7 @@ void HyprlandIpc::emitEvent(const QByteArray& name, const QByteArray& data) {
 	this->event.name = name;
 	this->event.data = data;
 	emit this->rawEvent(&this->event);
+	WmLink::instance()->publish(name, data);
 }
 
 void HyprlandIpc::emitGeometryEvent() { this->emitEvent("windowgeometry", ""); }

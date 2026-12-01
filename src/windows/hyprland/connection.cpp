@@ -23,7 +23,6 @@
 #include "../../core/qmlscreen.hpp"
 #include "../input_mask.hpp"
 #include "../shell_bridge_impl.hpp"
-#include "dispatcher.hpp"
 #include "util.hpp"
 #include "virtual_desktops.hpp"
 #include "wm_link.hpp"
@@ -206,7 +205,7 @@ HyprlandIpc::HyprlandIpc()
 	emit this->connected();
 }
 
-void HyprlandIpc::dispatch(const QString& request) { Dispatcher::instance()->dispatch(request); }
+void HyprlandIpc::dispatch(const QString& request) { this->mTracker->dispatch(request); }
 
 ObjectModel<HyprlandMonitor>* HyprlandIpc::monitors() { return &this->mMonitors; }
 ObjectModel<HyprlandWorkspace>* HyprlandIpc::workspaces() { return &this->mWorkspaces; }

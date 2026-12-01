@@ -147,6 +147,10 @@ void WmMirror::configure(const QString& key, const QVariant& value) {
 	});
 }
 
+void WmMirror::dispatch(const QString& request) {
+	this->send({{QStringLiteral("t"), QStringLiteral("dispatch")}, {QStringLiteral("r"), request}});
+}
+
 void WmMirror::relayout() { this->send({{QStringLiteral("t"), QStringLiteral("relayout")}}); }
 
 void WmMirror::expectBarSpace(const QString& screenName, bool top, int reserved) {

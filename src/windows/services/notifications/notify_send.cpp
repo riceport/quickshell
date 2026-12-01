@@ -7,6 +7,7 @@
 #include <qvariant.h>
 
 #include "../../../core/logcat.hpp"
+#include "notify_send_protocol.hpp"
 
 namespace qs::windows::services::notifications {
 
@@ -15,35 +16,15 @@ QS_DECLARE_LOGGING_CATEGORY(logNotifications);
 
 namespace {
 
-struct Option {
-	char shortName;
-	const char* longName;
-	bool takesValue;
-};
-
-constexpr Option OPTIONS[] = {
-    {'u', "urgency",     true },
-    {'t', "expire-time", true },
-    {'a', "app-name",    true },
-    {'i', "icon",        true },
-    {'c', "category",    true },
-    {'h', "hint",        true },
-    {'A', "action",      true },
-    {'r', "replace-id",  true },
-    {'e', "transient",   false},
-    {'p', "print-id",    false},
-    {'w', "wait",        false},
-};
-
-const Option* findShort(QChar c) {
-	for (const auto& option: OPTIONS) {
+const NotifySendOption* findShort(QChar c) {
+	for (const auto& option: NOTIFY_SEND_OPTIONS) {
 		if (c == QLatin1Char(option.shortName)) return &option;
 	}
 	return nullptr;
 }
 
-const Option* findLong(const QString& name) {
-	for (const auto& option: OPTIONS) {
+const NotifySendOption* findLong(const QString& name) {
+	for (const auto& option: NOTIFY_SEND_OPTIONS) {
 		if (name == QLatin1StringView(option.longName)) return &option;
 	}
 	return nullptr;
@@ -87,7 +68,7 @@ void addHint(QVariantMap& hints, const QString& spec) {
 	hints.insert(name, parsed);
 }
 
-void apply(NotifySendRequest& request, const Option& option, const QString& value, int& actionIndex) {
+void apply(NotifySendRequest& request, const NotifySendOption& option, const QString& value, int& actionIndex) {
 	switch (option.shortName) {
 	case 'u': {
 		auto level = value.toLower();
@@ -138,7 +119,7 @@ NotifySendRequest parseNotifySendArgs(const QStringList& args) {
 
 	for (qsizetype i = 0; i < args.length(); i++) {
 		const auto& arg = args.at(i);
-		const Option* option = nullptr;
+		const NotifySendOption* option = nullptr;
 		QString value;
 		bool hasValue = false;
 

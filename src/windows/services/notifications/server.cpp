@@ -25,6 +25,7 @@
 #include "../../wm_mirror.hpp"
 #include "notification.hpp"
 #include "notify_send.hpp"
+#include "notify_send_protocol.hpp"
 #include "toast_mirror.hpp"
 
 namespace qs::windows::services::notifications {
@@ -33,9 +34,7 @@ namespace qs::windows::services::notifications {
 QS_LOGGING_CATEGORY(logNotifications, "quickshell.windows.notifications", QtWarningMsg);
 
 namespace {
-constexpr auto BUS_CLASS = L"QuickshellNotificationBus";
 constexpr auto BUS_MUTEX = L"Local\\quickshell-notification-bus";
-constexpr ULONG_PTR NOTIFY_SEND_MAGIC = 0x514e5331;
 
 QString systemUriFor(const QString& aumid) {
 	static const QHash<QString, QString> uris {
@@ -93,12 +92,12 @@ void NotificationServer::claimSession() {
 	WNDCLASSW wndClass {};
 	wndClass.lpfnWndProc = &NotificationServer::busWindowProc;
 	wndClass.hInstance = GetModuleHandleW(nullptr);
-	wndClass.lpszClassName = BUS_CLASS;
+	wndClass.lpszClassName = NOTIFICATION_BUS_CLASS;
 	RegisterClassW(&wndClass);
 
 	this->busWindow = CreateWindowExW(
 	    0,
-	    BUS_CLASS,
+	    NOTIFICATION_BUS_CLASS,
 	    L"",
 	    0,
 	    0,
@@ -146,7 +145,7 @@ quint32 NotificationServer::forwardToOwner(
     const QString& body,
     const QStringList& args
 ) {
-	auto* owner = FindWindowExW(HWND_MESSAGE, nullptr, BUS_CLASS, nullptr);
+	auto* owner = FindWindowExW(HWND_MESSAGE, nullptr, NOTIFICATION_BUS_CLASS, nullptr);
 	if (owner == nullptr) return 0;
 
 	QJsonArray array {summary, body};

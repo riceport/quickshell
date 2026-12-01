@@ -24,3 +24,8 @@ target_link_libraries(quickshell-windows-notifications PRIVATE
 qs_module_pch(quickshell-windows-notifications SET large)
 
 target_link_libraries(quickshell PRIVATE quickshell-windows-notificationsplugin)
+
+add_executable(notify-send notify_send_cli.cpp)
+set_target_properties(notify-send PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+target_compile_features(notify-send PRIVATE cxx_std_20)
+target_link_libraries(notify-send PRIVATE user32)

@@ -34,8 +34,6 @@ qt_add_library(quickshell-windows STATIC
 	window_manager_qml.cpp
 	screen_zoom.cpp
 	cursor_image.cpp
-	layer_order.cpp
-	layer_plan.cpp
 	system_swipe.cpp
 	touchpad_gestures.cpp
 	touchpad_reader.cpp

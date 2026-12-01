@@ -49,19 +49,6 @@ NativeScreenCorners::NativeScreenCorners(QObject* parent): QObject(parent) {
 
 NativeScreenCorners::~NativeScreenCorners() { this->destroyWindows(); }
 
-bool NativeScreenCorners::isCornerWindow(HWND hwnd) {
-	return GetPropW(hwnd, CORNER_PROP) != nullptr && isOwnProcessWindow(hwnd) && IsWindowVisible(hwnd);
-}
-
-HWND NativeScreenCorners::stackingAnchor() {
-	auto anchor = HWND_TOPMOST;
-	for (auto* hwnd = GetTopWindow(nullptr); hwnd != nullptr; hwnd = GetWindow(hwnd, GW_HWNDNEXT)) {
-		if ((GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) == 0) break;
-		if (isCornerWindow(hwnd)) anchor = hwnd;
-	}
-	return anchor;
-}
-
 #define CORNER_SETTER(name, member, type)                                                          \
 	void NativeScreenCorners::name(type value) {                                                     \
 		if (value == this->member) return;                                                             \

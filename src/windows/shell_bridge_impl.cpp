@@ -18,9 +18,6 @@
 #include "hotkeys.hpp"
 #include "input_mask.hpp"
 #include "keyboard_hook.hpp"
-#include "layer_order.hpp"
-#include "native_corners.hpp"
-#include "panel_window.hpp"
 #include "screen_zoom.hpp"
 #include "shell_bridge.hpp"
 #include "util.hpp"
@@ -107,41 +104,6 @@ public:
 	bool mouseHookActive() override { return InputMaskTracker::instance()->hookActive(); }
 	DWORD lastPressTime() override { return qs::windows::lastPressTime(); }
 	HWND lastPressForeground() override { return qs::windows::lastPressForeground(); }
-
-	QList<HWND> aboveWindowHandles() override { return WinPanelWindow::aboveWindowHandles(); }
-
-	HWND fullscreenBarHandle(HMONITOR monitor) override {
-		return WinPanelWindow::fullscreenBarHandle(monitor);
-	}
-
-	void prepareFullscreenBarHandoff(HMONITOR monitor) override {
-		WinPanelWindow::prepareFullscreenBarHandoff(monitor);
-	}
-
-	void finishFullscreenBarHandoff(HMONITOR monitor, bool presenting) override {
-		WinPanelWindow::finishFullscreenBarHandoff(monitor, presenting);
-	}
-
-	void setDwindleBarAbove(HMONITOR monitor, bool above) override {
-		WinPanelWindow::setDwindleBarAbove(monitor, above);
-	}
-
-	QList<HWND> raiseDemoted() override { return WinPanelWindow::raiseDemoted(); }
-	void restack(const QList<HWND>& hwnds) override { WinPanelWindow::restack(hwnds); }
-	void setCoverActive(bool active) override { WinPanelWindow::setCoverActive(active); }
-	void setCoverOverPanels(bool active) override { WinPanelWindow::setCoverOverPanels(active); }
-	void recheckFullscreenApp() override { WinPanelWindow::recheckFullscreenApp(); }
-
-	void setShellFullscreen(const QSet<HMONITOR>& monitors, const QHash<HMONITOR, HWND>& managed)
-	    override {
-		WinPanelWindow::setShellFullscreen(monitors, managed);
-	}
-
-	bool isCornerWindow(HWND hwnd) override { return NativeScreenCorners::isCornerWindow(hwnd); }
-	HWND cornerStackingAnchor() override { return NativeScreenCorners::stackingAnchor(); }
-
-	bool staysAbove(HWND hwnd) override { return layers::staysAbove(hwnd); }
-	bool applyLayers(const QList<HWND>& chain) override { return layers::apply(chain); }
 
 	void noteWindowExe(const QString& appId, const QString& exePath) override {
 		WindowsDesktopEntryBackend::noteWindowExe(appId, exePath);

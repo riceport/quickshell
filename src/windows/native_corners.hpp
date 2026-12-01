@@ -32,8 +32,6 @@ public:
 	~NativeScreenCorners() override;
 	Q_DISABLE_COPY_MOVE(NativeScreenCorners);
 
-	[[nodiscard]] static bool isCornerWindow(HWND hwnd);
-	[[nodiscard]] static HWND stackingAnchor();
 
 	[[nodiscard]] QString screenName() const { return this->mScreenName; }
 	void setScreenName(const QString& name);

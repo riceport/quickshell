@@ -115,6 +115,30 @@ void WmMirror::setSuperDragSuspended(bool suspended) {
 
 void WmMirror::enableWorkspaceWheel() { this->send({{QStringLiteral("t"), QStringLiteral("workspaceWheel")}}); }
 
+void WmMirror::panelAdded(const QCborMap& panel) {
+	auto command = panel;
+	command.insert(QStringLiteral("t"), QStringLiteral("panelAdd"));
+	this->send(command);
+}
+
+void WmMirror::panelRemoved(qint64 id) {
+	this->send({{QStringLiteral("t"), QStringLiteral("panelRemove")}, {QStringLiteral("id"), id}});
+}
+
+void WmMirror::panelForgotten(qint64 id) {
+	this->send({{QStringLiteral("t"), QStringLiteral("panelForget")}, {QStringLiteral("id"), id}});
+}
+
+void WmMirror::stackPanel(const QCborMap& panel) {
+	auto command = panel;
+	command.insert(QStringLiteral("t"), QStringLiteral("panelStack"));
+	this->send(command);
+}
+
+void WmMirror::setFullscreenAppActive(bool active) {
+	this->send({{QStringLiteral("t"), QStringLiteral("fullscreenApp")}, {QStringLiteral("v"), active}});
+}
+
 MirrorWindow* WmMirror::windowAt(const QCborValue& address) const {
 	return this->byHwnd.value(hwndFrom(address));
 }
@@ -174,6 +198,8 @@ void WmMirror::apply(const QCborMap& message) {
 		emit this->windowTilingChanged(this->windowAt(address));
 	} else if (type == QStringLiteral("layout")) {
 		emit this->layoutApplied();
+	} else if (type == QStringLiteral("panelLayer")) {
+		emit this->panelLayerRequested(message.value(QStringLiteral("id")).toInteger());
 	}
 }
 

@@ -119,6 +119,11 @@ public:
 	void workAreaChanged(bool evenWhenTilingOff);
 	void setSuperDragSuspended(bool suspended);
 	void enableWorkspaceWheel();
+	void panelAdded(const QCborMap& panel);
+	void panelRemoved(qint64 id);
+	void panelForgotten(qint64 id);
+	void stackPanel(const QCborMap& panel);
+	void setFullscreenAppActive(bool active);
 
 signals:
 	void windowAdded(MirrorWindow* window);
@@ -133,6 +138,7 @@ signals:
 	void specialMembershipChanged();
 	void windowTilingChanged(MirrorWindow* window);
 	void layoutApplied();
+	void panelLayerRequested(qint64 id);
 
 private:
 	WmMirror();

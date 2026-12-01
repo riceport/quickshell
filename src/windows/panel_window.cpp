@@ -7,6 +7,7 @@
 #include <ranges>
 #include <utility>
 
+#include <qcbormap.h>
 #include <qt_windows.h>
 
 #include <dwmapi.h>
@@ -46,12 +47,10 @@
 #include "appbar.hpp"
 #include "blur.hpp"
 #include "desktop_host.hpp"
-#include "dwindle_scene.hpp"
 #include "input_mask.hpp"
 #include "panel_animation.hpp"
 #include "panel_effects.hpp"
 #include "startup_gate.hpp"
-#include "tiling.hpp"
 #include "util.hpp"
 #include "virtual_desktops.hpp"
 #include "wm_mirror.hpp"
@@ -182,38 +181,6 @@ HWND nextActivatableWindow(HWND from) {
 	return nullptr;
 }
 
-bool overlaps(HWND a, HWND b) {
-	RECT ra {};
-	RECT rb {};
-	RECT shared {};
-	if (!GetWindowRect(a, &ra) || !GetWindowRect(b, &rb)) return true;
-	return IntersectRect(&shared, &ra, &rb) != FALSE;
-}
-
-bool onTopOfOthers(HWND hwnd, QList<HWND>& ownAbove) {
-	if ((GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) == 0) return false;
-
-	for (auto* above = GetWindow(hwnd, GW_HWNDPREV); above != nullptr;
-	     above = GetWindow(above, GW_HWNDPREV))
-	{
-		if (isOwnProcessWindow(above)) ownAbove.append(above);
-		else if (IsWindowVisible(above)) return false;
-	}
-
-	return true;
-}
-
-template <typename Pred>
-bool onlyBelow(HWND hwnd, Pred allowed) {
-	for (auto* below = GetWindow(hwnd, GW_HWNDNEXT); below != nullptr;
-	     below = GetWindow(below, GW_HWNDNEXT))
-	{
-		if (!allowed(below)) return false;
-	}
-
-	return true;
-}
-
 bool positionUnchanged(const WINDOWPOS* pos) {
 	constexpr UINT unchanged = SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER;
 	constexpr UINT shownOrHidden = SWP_SHOWWINDOW | SWP_HIDEWINDOW;
@@ -248,6 +215,8 @@ HRGN toHrgn(const QRegion& region) {
 }
 } // namespace
 
+qint64 panelId(const WinPanelWindow* panel) { return static_cast<qint64>(reinterpret_cast<quintptr>(panel)); }
+
 class WinPanelStack {
 	static constexpr int UNBOUND_VERIFY_MS = 500;
 	quint64 verifyGeneration = 0;
@@ -265,6 +234,12 @@ public:
 			    VirtualDesktops::instance(),
 			    [] { stack->followCurrentDesktop(); }
 			);
+
+			QObject::connect(WmMirror::instance(), &WmMirror::panelLayerRequested, VirtualDesktops::instance(), [](qint64 id) {
+				for (auto* panel: QList(stack->mPanels)) {
+					if (panelId(panel) == id) panel->updateLayer();
+				}
+			});
 		}
 
 		return stack;
@@ -303,191 +278,30 @@ public:
 		});
 	}
 
+	static QCborMap panelInfo(const WinPanelWindow& panel) {
+		return {
+		    {QStringLiteral("id"), panelId(&panel)},
+		    {QStringLiteral("h"), static_cast<qint64>(reinterpret_cast<quintptr>(panel.hwnd()))},
+		    {QStringLiteral("layer"), static_cast<int>(panel.layer())},
+		    {QStringLiteral("bar"), panel.ns() == QStringLiteral("quickshell:bar")},
+		    {QStringLiteral("emb"), panel.isEmbedded()},
+		};
+	}
+
 	void addPanel(WinPanelWindow* panel) {
 		if (!this->mPanels.contains(panel)) this->mPanels.push_back(panel);
+		WmMirror::instance()->panelAdded(panelInfo(*panel));
 	}
 
-	void removePanel(WinPanelWindow* panel) { this->mPanels.removeOne(panel); }
-
-	void restack(HWND hwnd, HWND insertAfter, bool raiseOverlays) {
-		constexpr UINT flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
-
-		QList<HWND> ownAbove;
-		auto inPlace = false;
-		const auto top = insertAfter == HWND_TOPMOST;
-		if (top) {
-			insertAfter = NativeScreenCorners::stackingAnchor();
-			inPlace = onTopOfOthers(hwnd, ownAbove)
-			    && (insertAfter == HWND_TOPMOST || ownAbove.contains(insertAfter));
-		} else if (insertAfter == HWND_BOTTOM) {
-			inPlace = onlyBelow(hwnd, &isOwnProcessWindow);
-		}
-
-		QList<HWND> overlays;
-		if (raiseOverlays && top) {
-			for (auto* panel: this->mPanels | std::views::reverse) {
-				if (panel->bLayer != PanelLayer::Overlay) continue;
-				auto* overlay = panel->hwnd();
-				if (overlay == nullptr || overlay == hwnd || !IsWindowVisible(overlay)) continue;
-				if (inPlace && ownAbove.contains(overlay)) continue;
-				if (overlaps(hwnd, overlay)) overlays.append(overlay);
-			}
-		}
-
-		if (overlays.isEmpty()) {
-			if (!inPlace) SetWindowPos(hwnd, insertAfter, 0, 0, 0, 0, flags);
-			return;
-		}
-
-		auto* batch = BeginDeferWindowPos(static_cast<int>(overlays.length()) + 1);
-		auto* previous = insertAfter;
-
-		for (auto* overlay: overlays) {
-			if (batch != nullptr) batch = DeferWindowPos(batch, overlay, previous, 0, 0, 0, 0, flags);
-			previous = overlay;
-		}
-
-		if (batch != nullptr && !inPlace) {
-			batch = DeferWindowPos(batch, hwnd, previous, 0, 0, 0, 0, flags);
-		}
-
-		if (batch != nullptr && EndDeferWindowPos(batch)) return;
-
-		if (!inPlace) SetWindowPos(hwnd, insertAfter, 0, 0, 0, 0, flags);
-		for (auto* overlay: overlays) SetWindowPos(overlay, insertAfter, 0, 0, 0, 0, flags);
+	void removePanel(WinPanelWindow* panel) {
+		this->mPanels.removeOne(panel);
+		WmMirror::instance()->panelRemoved(panelId(panel));
 	}
 
-	void lowerBackgrounds() {
-		auto isBackground = [this](HWND hwnd) {
-			return std::ranges::any_of(this->mPanels, [hwnd](WinPanelWindow* panel) {
-				return panel->bLayer == PanelLayer::Background && panel->hwnd() == hwnd;
-			});
-		};
-
-		for (auto* panel: this->mPanels) {
-			if (panel->bLayer != PanelLayer::Background || panel->isEmbedded()) continue;
-			auto* hwnd = panel->hwnd();
-			if (hwnd == nullptr || onlyBelow(hwnd, isBackground)) continue;
-			SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-		}
-	}
-
-	[[nodiscard]] bool fullscreenAppActive() const {
-		if (!this->mFullscreenApp) return false;
-		auto* foreground = GetForegroundWindow();
-		if (foreground != nullptr && isOwnProcessWindow(foreground)) return false;
-		RECT frame {};
-		MONITORINFO monitor {.cbSize = sizeof(MONITORINFO)};
-		if (foreground == nullptr || !GetWindowRect(foreground, &frame)
-		    || !GetMonitorInfoW(MonitorFromWindow(foreground, MONITOR_DEFAULTTONEAREST), &monitor))
-			return false;
-		const auto& screen = monitor.rcMonitor;
-		if (frame.left > screen.left || frame.top > screen.top || frame.right < screen.right
-		    || frame.bottom < screen.bottom)
-			return false;
-		if (!DwindleScene::enabled()) return true;
-		auto* tiling = TilingManager::active();
-		return tiling == nullptr || !tiling->occupiesDwindleTile(foreground);
-	}
-	[[nodiscard]] bool shellFullscreen(HWND hwnd) const {
-		return this->mShellFullscreen.contains(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST));
-	}
-
-		[[nodiscard]] bool barLeavingScreen(const WinPanelWindow& panel) const {
-			return panel.bNamespace.value() == QStringLiteral("quickshell:bar")
-			    && this->mFullscreenBarTransition.contains(MonitorFromWindow(panel.hwnd(), MONITOR_DEFAULTTONULL));
-		}
 	[[nodiscard]] const QList<WinPanelWindow*>& panels() const { return this->mPanels; }
-
-	[[nodiscard]] HWND managedFullscreenForBar(const WinPanelWindow& panel) const {
-		if (panel.bNamespace.value() != QStringLiteral("quickshell:bar")) return nullptr;
-		return this->mManagedFullscreen.value(MonitorFromWindow(panel.hwnd(), MONITOR_DEFAULTTONULL));
-	}
-
-	[[nodiscard]] bool holdingFullscreenBar(HWND hwnd) const {
-		return this->mFullscreenBarHandoffs.contains(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL));
-	}
-
-	void prepareFullscreenBarHandoff(HMONITOR monitor) { this->mFullscreenBarHandoffs.insert(monitor); }
-
-	void finishFullscreenBarHandoff(HMONITOR monitor, bool presenting) {
-		if (!this->mFullscreenBarHandoffs.remove(monitor)) return;
-		if (presenting) DwmFlush();
-		this->restackTop();
-	}
-
-	[[nodiscard]] bool dwindleBarAbove(const WinPanelWindow& panel) const {
-		return panel.bNamespace.value() == QStringLiteral("quickshell:bar")
-		    && this->dwindleBarMonitors.contains(MonitorFromWindow(panel.hwnd(), MONITOR_DEFAULTTONULL));
-	}
-
-	void setDwindleBarAbove(HMONITOR monitor, bool above) {
-		if (monitor == nullptr || this->dwindleBarMonitors.contains(monitor) == above) return;
-		if (above) this->dwindleBarMonitors.insert(monitor);
-		else this->dwindleBarMonitors.remove(monitor);
-
-		for (auto* panel: this->mPanels) {
-			if (panel->bNamespace.value() == QStringLiteral("quickshell:bar") && panel->hwnd() != nullptr
-			    && MonitorFromWindow(panel->hwnd(), MONITOR_DEFAULTTONULL) == monitor)
-				panel->updateLayer();
-		}
-	}
-
-	void setFullscreenAppActive(bool active) {
-		if (active == this->mFullscreenApp) return;
-		this->mFullscreenApp = active;
-		this->restackTop();
-	}
-
-	void setShellFullscreen(const QSet<HMONITOR>& monitors, const QHash<HMONITOR, HWND>& managed) {
-		if (monitors == this->mShellFullscreen && managed == this->mManagedFullscreen) return;
-		for (auto* monitor: monitors) {
-			if (managed.contains(monitor)) {
-				if (this->mFullscreenBarTransition.remove(monitor))
-					++this->mBarTransitionGeneration[monitor];
-				continue;
-			}
-			if (this->mShellFullscreen.contains(monitor)) continue;
-			this->mFullscreenBarTransition.insert(monitor);
-			auto generation = ++this->mBarTransitionGeneration[monitor];
-			QTimer::singleShot(190, VirtualDesktops::instance(), [this, monitor, generation]() {
-				if (this->mBarTransitionGeneration.value(monitor) != generation) return;
-				this->mFullscreenBarTransition.remove(monitor);
-				this->restackTop();
-			});
-		}
-		for (auto* monitor: this->mShellFullscreen) {
-			if (monitors.contains(monitor)) continue;
-			this->mFullscreenBarHandoffs.remove(monitor);
-			this->mFullscreenBarTransition.remove(monitor);
-			++this->mBarTransitionGeneration[monitor];
-		}
-		this->mShellFullscreen = monitors;
-		this->mManagedFullscreen = managed;
-		this->restackTop();
-	}
-
-	void recheckFullscreenApp() {
-		if (this->fullscreenAppActive() != this->mFullscreenBehind) this->restackTop();
-	}
-
-	void restackTop() {
-		this->mFullscreenBehind = this->fullscreenAppActive();
-		for (auto* panel: this->mPanels) {
-			if (panel->bLayer == PanelLayer::Top) panel->updateLayer();
-		}
-	}
 
 private:
 	QList<WinPanelWindow*> mPanels;
-	bool mFullscreenApp = false;
-	bool mFullscreenBehind = false;
-	QSet<HMONITOR> mShellFullscreen;
-	QHash<HMONITOR, HWND> mManagedFullscreen;
-	QSet<HMONITOR> mFullscreenBarHandoffs;
-		QSet<HMONITOR> mFullscreenBarTransition;
-		QHash<HMONITOR, quint64> mBarTransitionGeneration;
-	QSet<HMONITOR> dwindleBarMonitors;
 };
 
 bool WinProxiedWindow::event(QEvent* event) {
@@ -568,6 +382,7 @@ WinPanelWindow::WinPanelWindow(QObject* parent)
 
 WinPanelWindow::~WinPanelWindow() {
 	this->releaseNativeState();
+	WmMirror::instance()->panelForgotten(panelId(this));
 }
 
 ProxiedWindow* WinPanelWindow::retrieveWindow(QObject* oldInstance) {
@@ -1068,8 +883,6 @@ void WinPanelWindow::updateDimensions() {
 }
 
 namespace {
-bool gCoverActive = false; // NOLINT
-bool gCoverOverPanels = false; // NOLINT
 }
 
 void WinPanelWindow::updateLayer() {
@@ -1090,125 +903,20 @@ void WinPanelWindow::updateLayer() {
 	this->applyNativeStyles();
 
 	if (this->mEmbedParent != nullptr) {
+		WmMirror::instance()->stackPanel(WinPanelStack::panelInfo(*this));
 		InputMaskTracker::instance()->refresh();
 		return;
 	}
 
-	HWND insertAfter = nullptr;
-	switch (layer) {
-	case PanelLayer::Background:
-	case PanelLayer::Bottom: insertAfter = HWND_BOTTOM; break;
-	case PanelLayer::Top:
-	{
-		auto* stack = WinPanelStack::instance();
-		auto* fullscreen = stack->managedFullscreenForBar(*this);
-		const auto holdingBar = fullscreen != nullptr && stack->holdingFullscreenBar(hwnd);
-		if (!gCoverOverPanels && !holdingBar && IsWindow(fullscreen)) {
-			constexpr UINT flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
-			if ((GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0)
-				SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, flags);
-			auto* cover = DwindleScene::coverUnder(fullscreen);
-			auto* under = cover != nullptr && GetWindow(fullscreen, GW_HWNDNEXT) == cover ? cover : fullscreen;
-			if ((GetWindowLongPtrW(fullscreen, GWL_EXSTYLE) & WS_EX_TOPMOST) == 0
-			    && GetWindow(under, GW_HWNDNEXT) != hwnd)
-				SetWindowPos(hwnd, under, 0, 0, 0, 0, flags);
-			InputMaskTracker::instance()->refresh();
-			return;
-		}
-		auto delayingBar = stack->barLeavingScreen(*this);
-		auto behind = ((stack->fullscreenAppActive() && !gCoverActive && !stack->dwindleBarAbove(*this))
-		               || stack->shellFullscreen(hwnd)) && !delayingBar && !holdingBar;
-		behind = behind || gCoverOverPanels;
-		insertAfter = behind ? HWND_BOTTOM : HWND_TOPMOST;
-	}
-		break;
-	case PanelLayer::Overlay: insertAfter = HWND_TOPMOST; break;
-	}
-
-	auto* stack = WinPanelStack::instance();
-	stack->restack(hwnd, insertAfter, layer != PanelLayer::Overlay);
-	if (layer == PanelLayer::Bottom) stack->lowerBackgrounds();
+	WmMirror::instance()->stackPanel(WinPanelStack::panelInfo(*this));
 
 	InputMaskTracker::instance()->refresh();
 }
-
-QList<HWND> WinPanelWindow::aboveWindowHandles() {
-	QList<HWND> list;
-	for (auto* panel: WinPanelStack::instance()->panels()) {
-		if (panel->isEmbedded() || !panel->aboveWindows()) continue;
-		auto* hwnd = panel->hwnd();
-		if (hwnd != nullptr && IsWindowVisible(hwnd)) list.append(hwnd);
-	}
-	return list;
-}
-
-void WinPanelWindow::setDwindleBarAbove(HMONITOR monitor, bool above) {
-	WinPanelStack::instance()->setDwindleBarAbove(monitor, above);
-}
-
-HWND WinPanelWindow::fullscreenBarHandle(HMONITOR monitor) {
-	auto* stack = WinPanelStack::instance();
-	for (auto* panel: stack->panels()) {
-		auto* hwnd = panel->hwnd();
-		if (hwnd != nullptr && IsWindowVisible(hwnd)
-		    && MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL) == monitor
-		    && stack->managedFullscreenForBar(*panel) != nullptr)
-			return hwnd;
-	}
-	return nullptr;
-}
-
-void WinPanelWindow::prepareFullscreenBarHandoff(HMONITOR monitor) {
-	WinPanelStack::instance()->prepareFullscreenBarHandoff(monitor);
-}
-
-void WinPanelWindow::finishFullscreenBarHandoff(HMONITOR monitor, bool presenting) {
-	WinPanelStack::instance()->finishFullscreenBarHandoff(monitor, presenting);
-}
-
-void WinPanelWindow::setCoverActive(bool active) { gCoverActive = active; }
-
-void WinPanelWindow::setCoverOverPanels(bool active) {
-	if (active == gCoverOverPanels) return;
-	gCoverOverPanels = active;
-	for (auto* panel: WinPanelStack::instance()->panels()) {
-		if (panel->isEmbedded() || !panel->aboveWindows()) continue;
-		auto* hwnd = panel->hwnd();
-		if (hwnd == nullptr || !IsWindowVisible(hwnd)) continue;
-		panel->updateLayer();
-	}
-}
-
-void WinPanelWindow::recheckFullscreenApp() { WinPanelStack::instance()->recheckFullscreenApp(); }
 
 void WinPanelWindow::workAreaPolicyChanged() {
 	for (auto* panel: WinPanelStack::instance()->panels()) {
 		panel->appBar.invalidatePosition();
 		panel->scheduleUpdateDimensions();
-	}
-}
-
-void WinPanelWindow::setShellFullscreen(const QSet<HMONITOR>& monitors,
-                                       const QHash<HMONITOR, HWND>& managed) {
-	WinPanelStack::instance()->setShellFullscreen(monitors, managed);
-}
-
-QList<HWND> WinPanelWindow::raiseDemoted() {
-	QList<HWND> raised;
-	for (auto* panel: WinPanelStack::instance()->panels()) {
-		if (panel->isEmbedded() || !panel->aboveWindows()) continue;
-		auto* hwnd = panel->hwnd();
-		if (hwnd == nullptr || !IsWindowVisible(hwnd)) continue;
-		if ((GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0) continue;
-		panel->updateLayer();
-		raised.append(hwnd);
-	}
-	return raised;
-}
-
-void WinPanelWindow::restack(const QList<HWND>& hwnds) {
-	for (auto* panel: WinPanelStack::instance()->panels()) {
-		if (hwnds.contains(panel->hwnd())) panel->updateLayer();
 	}
 }
 
@@ -1680,7 +1388,7 @@ bool WinPanelWindow::handleNativeMessage(MSG* msg, qintptr* result) {
 		case ABN_FULLSCREENAPP: {
 			auto active = msg->lParam != 0;
 			if (active && isOwnProcessWindow(GetForegroundWindow())) active = false;
-			WinPanelStack::instance()->setFullscreenAppActive(active);
+			WmMirror::instance()->setFullscreenAppActive(active);
 			break;
 		}
 		default: break;

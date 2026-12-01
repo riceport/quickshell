@@ -14,6 +14,7 @@
 #include "elevated_helper/client.hpp"
 #include "elevated_helper/protocol.hpp"
 #include "input_mask.hpp"
+#include "key_input.hpp"
 #include "util.hpp"
 
 namespace qs::windows::hotkeys {
@@ -29,7 +30,6 @@ std::atomic<DWORD> gThreadId = 0;                            // NOLINT
 std::atomic<bool> gStopRequested = false;                    // NOLINT
 std::atomic<bool> gFailed = false;                           // NOLINT
 std::atomic<bool> gForegroundBlocked = false; // NOLINT
-std::atomic<bool> gSuperChord = false;        // NOLINT
 
 std::thread* gThread = nullptr; // NOLINT
 HHOOK gHook = nullptr;          // NOLINT
@@ -247,7 +247,7 @@ LRESULT onModifier(const HookSnapshot& snapshot, const KBDLLHOOKSTRUCT* info, ui
 
 	if (!up) {
 		if (isDown(vk)) return 0;
-		if (bit == ModSuper && !isDown(otherSide(info->vkCode))) gSuperChord.store(false);
+		if (bit == ModSuper && !isDown(otherSide(info->vkCode))) keys::clearSuperChord();
 
 		if (gTapCandidate != 0) {
 			gTapCandidate = 0;
@@ -269,7 +269,7 @@ LRESULT onModifier(const HookSnapshot& snapshot, const KBDLLHOOKSTRUCT* info, ui
 		postAll(snapshot, HookTrigger::Hold, bit, HookReleased);
 	}
 
-	if (bit == ModSuper && gSuperChord.load() && !isDown(otherSide(info->vkCode))) {
+	if (bit == ModSuper && keys::superChord() && !isDown(otherSide(info->vkCode))) {
 		gTapCandidate = 0;
 		injectMaskedRelease(info);
 		return 1;
@@ -278,7 +278,7 @@ LRESULT onModifier(const HookSnapshot& snapshot, const KBDLLHOOKSTRUCT* info, ui
 	if (gTapCandidate != bit) return 0;
 	gTapCandidate = 0;
 	if (blocked) return 0;
-	if (bit == ModSuper && gSuperChord.load()) return 0;
+	if (bit == ModSuper && keys::superChord()) return 0;
 
 	auto masked = bit == ModSuper || bit == ModAlt;
 	if (masked) injectMaskedRelease(info);
@@ -327,7 +327,7 @@ LRESULT onKey(const HookSnapshot& snapshot, const KBDLLHOOKSTRUCT* info, bool up
 		post(HookPressed, trigger.id, snapshot.serial);
 
 		if ((mods & (ModSuper | ModAlt)) != 0) injectMask();
-		if ((mods & ModSuper) != 0) gSuperChord.store(true);
+		if ((mods & ModSuper) != 0) keys::noteSuperChord();
 		return 1;
 	}
 
@@ -349,7 +349,7 @@ LRESULT CALLBACK hookProc(int code, WPARAM wParam, LPARAM lParam) {
 	auto* info = reinterpret_cast<KBDLLHOOKSTRUCT*>(lParam); // NOLINT(performance-no-int-to-ptr)
 	qs::windows::noteHookDelay(true, info->time);
 	if ((wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN) && (info->flags & LLKHF_INJECTED) == 0) {
-		qs::windows::notePress(info->time);
+		keys::notePress(info->time);
 	}
 
 	if ((info->flags & LLKHF_INJECTED) != 0 && info->dwExtraInfo == KeyboardHook::INJECTION_MARKER) {
@@ -522,80 +522,10 @@ void KeyboardHook::setSnapshot(std::shared_ptr<const HookSnapshot> snapshot) {
 	gSnapshot.store(std::move(snapshot), std::memory_order_release);
 }
 
-void KeyboardHook::noteSuperChord() { gSuperChord.store(true); }
+void KeyboardHook::noteSuperChord() { keys::noteSuperChord(); }
 
-bool KeyboardHook::sendKey(uint8_t vk) {
-	auto scan = static_cast<WORD>(MapVirtualKeyW(vk, MAPVK_VK_TO_VSC));
-	auto extended = isExtendedKey(vk);
+bool KeyboardHook::sendKey(uint8_t vk) { return keys::sendKey(vk); }
 
-	std::array<INPUT, 2> inputs {
-	    keyInput(vk, false, scan, extended),
-	    keyInput(vk, true, scan, extended),
-	};
-
-	return SendInput(static_cast<UINT>(inputs.size()), inputs.data(), sizeof(INPUT)) == inputs.size();
-}
-
-bool KeyboardHook::sendChord(uint8_t mods, uint8_t vk, int times) {
-	struct Group {
-		uint8_t bit;
-		uint8_t left;
-		uint8_t right;
-	};
-
-	static constexpr std::array<Group, 4> groups {{
-	    {.bit = ModCtrl, .left = VK_LCONTROL, .right = VK_RCONTROL},
-	    {.bit = ModAlt, .left = VK_LMENU, .right = VK_RMENU},
-	    {.bit = ModShift, .left = VK_LSHIFT, .right = VK_RSHIFT},
-	    {.bit = ModSuper, .left = VK_LWIN, .right = VK_RWIN},
-	}};
-
-	std::vector<INPUT> lift;
-	std::vector<INPUT> press;
-	std::vector<INPUT> restore;
-	auto masked = false;
-
-	for (const auto& group: groups) {
-		if ((mods & group.bit) != 0) {
-			if (!isDown(group.left) && !isDown(group.right)) {
-				press.push_back(chordInput(group.left, false));
-			}
-
-			continue;
-		}
-
-		for (auto key: {group.left, group.right}) {
-			if (!isDown(key)) continue;
-			lift.push_back(chordInput(key, true));
-			restore.push_back(chordInput(key, false));
-			masked = masked || group.bit == ModSuper || group.bit == ModAlt;
-		}
-	}
-
-	std::vector<INPUT> inputs;
-	auto mask = [&inputs]() {
-		inputs.push_back(keyInput(KeyboardHook::MASK_KEY, false));
-		inputs.push_back(keyInput(KeyboardHook::MASK_KEY, true));
-	};
-
-	if (masked) mask();
-	inputs.insert(inputs.end(), lift.begin(), lift.end());
-	inputs.insert(inputs.end(), press.begin(), press.end());
-
-	for (auto i = 0; i < times; i++) {
-		inputs.push_back(chordInput(vk, false));
-		inputs.push_back(chordInput(vk, true));
-	}
-
-	for (auto input = press.rbegin(); input != press.rend(); ++input) {
-		input->ki.dwFlags |= KEYEVENTF_KEYUP;
-		inputs.push_back(*input);
-	}
-
-	inputs.insert(inputs.end(), restore.begin(), restore.end());
-	if (masked) mask();
-
-	return SendInput(static_cast<UINT>(inputs.size()), inputs.data(), sizeof(INPUT)) == inputs.size();
-}
+bool KeyboardHook::sendChord(uint8_t mods, uint8_t vk, int times) { return keys::sendChord(mods, vk, times); }
 
 } // namespace qs::windows::hotkeys

@@ -6,6 +6,8 @@
 
 #include <windows.h>
 
+#include "key_input.hpp"
+
 namespace qs::windows::hotkeys {
 
 enum Modifier : uint8_t {
@@ -62,8 +64,8 @@ public:
 	static bool sendChord(uint8_t mods, uint8_t vk, int times = 1);
 	static void noteSuperChord();
 
-	static constexpr ULONG_PTR INJECTION_MARKER = 0x5153484B;
-	static constexpr uint8_t MASK_KEY = 0xE8;
+	static constexpr ULONG_PTR INJECTION_MARKER = keys::INJECTION_MARKER;
+	static constexpr uint8_t MASK_KEY = keys::MASK_KEY;
 };
 
 [[nodiscard]] uint8_t modifierBit(DWORD vk);

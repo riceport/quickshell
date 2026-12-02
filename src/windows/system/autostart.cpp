@@ -44,7 +44,13 @@ const auto SELF_RUN_VALUE = QStringLiteral(QS_AUTOSTART_NAME);
 const auto TASK_PREFIX = QStringLiteral(QS_AUTOSTART_NAME);
 const auto TASK_DESCRIPTION = QStringLiteral(QS_AUTOSTART_DESCRIPTION);
 
+QString sessionExe() {
+	auto path = QCoreApplication::applicationDirPath() + QStringLiteral("/riceport-wm.exe");
+	return QFileInfo::exists(path) ? QDir::toNativeSeparators(path) : QString();
+}
+
 QString shellArgs() {
+	if (!sessionExe().isEmpty()) return {};
 	auto args = QStringLiteral(QS_AUTOSTART_ARGS);
 	if (!args.isEmpty()) return args;
 	return QStringLiteral("-n -p \"") + QDir::toNativeSeparators(InstanceInfo::CURRENT.configPath)
@@ -231,6 +237,7 @@ std::optional<Account> currentAccount() {
 QString taskName(const QString& sid) { return TASK_PREFIX + u'-' + sid.trimmed(); }
 
 QString selfExe() {
+	if (auto session = sessionExe(); !session.isEmpty()) return session;
 	auto dir = QCoreApplication::applicationDirPath();
 	auto qsw = dir + QStringLiteral("/qsw.exe");
 	return QDir::toNativeSeparators(

@@ -340,7 +340,6 @@ void HyprlandIpc::emitEvent(const QByteArray& name, const QByteArray& data) {
 	this->event.name = name;
 	this->event.data = data;
 	emit this->rawEvent(&this->event);
-	WmLink::instance()->publish(name, data);
 }
 
 void HyprlandIpc::emitGeometryEvent() { this->emitEvent("windowgeometry", ""); }

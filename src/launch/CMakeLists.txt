@@ -26,6 +26,10 @@ target_link_libraries(quickshell-launch PRIVATE
 	Qt::Quick Qt::Widgets CLI11::CLI11 quickshell-build
 )
 
+if (WIN32)
+	target_link_libraries(quickshell-launch PRIVATE riceport-runtime)
+endif()
+
 qs_add_pchset(launch
 	DEPENDENCIES Qt::Core CLI11::CLI11
 	HEADERS

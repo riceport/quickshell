@@ -20,6 +20,9 @@
 #include <qthreadpool.h>
 #include <qtimer.h>
 
+#ifdef _WIN32
+#include "runtime.hpp"
+#endif
 #include "../core/common.hpp"
 #include "../core/instanceinfo.hpp"
 #include "../core/logcat.hpp"
@@ -192,6 +195,13 @@ int launch(const LaunchArgs& args, char** argv) {
 	QsPaths::instance()->linkPathDir();
 
 	Common::INITIAL_ENVIRONMENT = QProcessEnvironment::systemEnvironment();
+#ifdef _WIN32
+	riceport::runtime::configure({
+	    .product = QString::fromUtf8(QS_WINDOWS_ROOT),
+	    .shellConfigPath = InstanceInfo::CURRENT.configPath,
+	    .initialEnvironment = Common::INITIAL_ENVIRONMENT,
+	});
+#endif
 
 	if (!pragmas.useSystemStyle) {
 		qunsetenv("QT_STYLE_OVERRIDE");

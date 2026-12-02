@@ -11,13 +11,11 @@
 #include <qlogging.h>
 #include <qloggingcategory.h>
 #include <qprocess.h>
-#include <qregularexpression.h>
 #include <qset.h>
 #include <qstring.h>
 #include <qt_windows.h>
 
-#include "../core/common.hpp"
-#include "../core/localpath.hpp"
+#include "runtime.hpp"
 #include "desktopentry_backend.hpp"
 #include "hotkeys.hpp"
 #include "input_mask.hpp"
@@ -30,6 +28,8 @@
 namespace qs::windows {
 
 namespace {
+
+namespace runtime = riceport::runtime;
 Q_LOGGING_CATEGORY(logDispatch, "quickshell.hyprland.dispatch", QtWarningMsg);
 
 std::function<void(const QByteArray&, const QByteArray&)> eventPublisher; // NOLINT
@@ -92,78 +92,6 @@ void launchCommandLine(const QString& line) {
 	}
 }
 
-void prepareShellCommand(QProcess& process, const QString& command, const QHash<QString, QString>& environment) {
-	auto env = linuxEnvironment(Common::INITIAL_ENVIRONMENT);
-	for (auto it = environment.cbegin(); it != environment.cend(); ++it) env.insert(it.key(), it.value());
-	process.setProcessEnvironment(env);
-	QString program = QStringLiteral("bash");
-	QStringList arguments {QStringLiteral("-c"), command};
-	prepareLinuxCommand(process, program, arguments);
-	process.setProgram(program);
-	process.setArguments(arguments);
-	process.setWorkingDirectory(env.value(QStringLiteral("HOME")));
-	process.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments* args) {
-		args->flags &= ~static_cast<DWORD>(CREATE_NEW_CONSOLE);
-		args->flags |= CREATE_NO_WINDOW;
-	});
-}
-
-HANDLE sessionJob() {
-	static auto* job = [] {
-		auto* handle = CreateJobObjectW(nullptr, nullptr);
-		if (handle == nullptr) return handle;
-		JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits {};
-		limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-		SetInformationJobObject(handle, JobObjectExtendedLimitInformation, &limits, sizeof(limits));
-		return handle;
-	}();
-	return job;
-}
-
-QString quoteArgument(const QString& argument) {
-	if (!argument.isEmpty() && !argument.contains(QRegularExpression(QStringLiteral(R"([\s"])")))) return argument;
-	QString quoted = QStringLiteral("\"");
-	qsizetype backslashes = 0;
-	for (const auto c: argument) {
-		if (c == '\\') {
-			++backslashes;
-			continue;
-		}
-		if (c == '"') quoted += QString(backslashes * 2 + 1, '\\');
-		else quoted += QString(backslashes, '\\');
-		backslashes = 0;
-		quoted += c;
-	}
-	quoted += QString(backslashes * 2, '\\');
-	quoted += '"';
-	return quoted;
-}
-
-bool spawnProcess(const QProcess& process, bool session) {
-	auto commandLine = quoteArgument(QDir::toNativeSeparators(process.program()));
-	for (const auto& argument: process.arguments()) commandLine += ' ' + quoteArgument(argument);
-	std::wstring environment;
-	for (const auto& entry: process.processEnvironment().toStringList()) environment += entry.toStdWString() + L'\0';
-	environment += L'\0';
-	auto command = commandLine.toStdWString();
-	const auto directory = QDir::toNativeSeparators(process.workingDirectory()).toStdWString();
-
-	STARTUPINFOW startup {};
-	startup.cb = sizeof(startup);
-	PROCESS_INFORMATION info {};
-	const auto flags = CREATE_SUSPENDED | CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT | CREATE_NEW_PROCESS_GROUP;
-	if (!CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE, flags, environment.data(),
-	                    directory.empty() ? nullptr : directory.c_str(), &startup, &info))
-	{
-		return false;
-	}
-	if (auto* job = session ? sessionJob() : nullptr) AssignProcessToJobObject(job, info.hProcess);
-	ResumeThread(info.hThread);
-	CloseHandle(info.hThread);
-	CloseHandle(info.hProcess);
-	return true;
-}
-
 class QuickshellBridge: public ShellBridge {
 public:
 
@@ -197,23 +125,15 @@ public:
 
 	void spawn(const QString& command, const QHash<QString, QString>& environment, bool session) override {
 		QProcess process;
-		prepareShellCommand(process, command, environment);
-		if (!spawnProcess(process, session)) qCWarning(logDispatch) << "Could not start" << command;
+		runtime::prepareShellCommand(process, command, environment);
+		if (!runtime::spawn(process, session)) qCWarning(logDispatch) << "Could not start" << command;
 	}
 
 	int run(const QString& command, const QHash<QString, QString>& environment) override {
-		QProcess process;
-		prepareShellCommand(process, command, environment);
-		process.setStandardInputFile(QProcess::nullDevice());
-		process.start();
-		if (!process.waitForFinished(30000)) {
-			process.kill();
-			return -1;
-		}
-		return process.exitStatus() == QProcess::NormalExit ? process.exitCode() : -1;
+		return runtime::run(command, environment);
 	}
 
-	QString environmentValue(const QString& name) override { return linuxEnvironmentValue(name); }
+	QString environmentValue(const QString& name) override { return runtime::environmentValue(name); }
 };
 
 } // namespace

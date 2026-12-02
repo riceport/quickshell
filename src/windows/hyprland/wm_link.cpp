@@ -1,7 +1,6 @@
 #include "wm_link.hpp"
 
 #include <windows.h>
-#include <sddl.h>
 
 #include <condition_variable>
 #include <deque>
@@ -14,6 +13,8 @@
 #include <qmetaobject.h>
 #include <qobject.h>
 #include <qstring.h>
+
+#include "pipes.hpp"
 
 namespace qs::hyprland::ipc {
 
@@ -28,27 +29,6 @@ std::condition_variable queueReady;
 std::deque<QByteArray> queue;
 bool connected = false;
 bool broken = false;
-
-std::wstring pipeBase() {
-	std::wstring sid = L"unknown";
-	HANDLE token = nullptr;
-	if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) {
-		DWORD size = 0;
-		GetTokenInformation(token, TokenUser, nullptr, 0, &size);
-		std::vector<BYTE> buffer(size);
-		LPWSTR text = nullptr;
-		if (size != 0 && GetTokenInformation(token, TokenUser, buffer.data(), size, &size)
-		    && ConvertSidToStringSidW(reinterpret_cast<TOKEN_USER*>(buffer.data())->User.Sid, &text))
-		{
-			sid = text;
-			LocalFree(text);
-		}
-		CloseHandle(token);
-	}
-	DWORD session = 0;
-	ProcessIdToSessionId(GetCurrentProcessId(), &session);
-	return L"\\\\.\\pipe\\riceport-wm." + sid + L"." + std::to_wstring(session);
-}
 
 bool writeAll(HANDLE pipe, const QByteArray& data) {
 	qsizetype offset = 0;
@@ -159,7 +139,7 @@ void WmLink::publish(const QByteArray& name, const QByteArray& data) {
 }
 
 void WmLink::run() {
-	const auto base = pipeBase();
+	const auto base = riceport::wm::pipeBase();
 	ULONGLONG lastLaunch = 0;
 	bool launchedOnce = false;
 	for (;;) {

@@ -52,7 +52,7 @@ qt_add_library(quickshell-core STATIC
 )
 
 if (WIN32)
-	target_sources(quickshell-core PRIVATE winfilelock.cpp linuxprofile.cpp)
+	target_sources(quickshell-core PRIVATE winfilelock.cpp)
 endif()
 
 qt_add_qml_module(quickshell-core
@@ -68,7 +68,7 @@ install_qml_module(quickshell-core)
 target_link_libraries(quickshell-core PRIVATE Qt::Quick Qt::QuickPrivate Qt::Widgets quickshell-build)
 
 if (WIN32)
-	target_link_libraries(quickshell-core PRIVATE user32 iphlpapi psapi)
+	target_link_libraries(quickshell-core PRIVATE user32 riceport-runtime)
 else()
 	target_link_libraries(quickshell-core PRIVATE PkgConfig::libdrm)
 endif()

@@ -29,7 +29,6 @@ qt_add_library(quickshell-windows STATIC
 	layer_rules.cpp
 	blur.cpp
 	blur_shapes.cpp
-	keyboard_hook.cpp
 	hotkeys.cpp
 	focus_grab.cpp
 	tiling_qml.cpp

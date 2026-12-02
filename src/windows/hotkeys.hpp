@@ -16,12 +16,11 @@
 #include <qtypes.h>
 #include <qvariant.h>
 
+#include "key_names.hpp"
 #include "keyboard_hook.hpp"
 
 namespace qs::windows::hotkeys {
 
-[[nodiscard]] bool parseKeys(const QString& text, KeyCombo& combo, QString& error);
-[[nodiscard]] uint8_t keyNameToVk(const QString& name);
 
 struct Bind {
 	enum class Action : quint8 {

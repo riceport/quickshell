@@ -18,7 +18,6 @@
 #include <qstring.h>
 #include <qtimer.h>
 
-#include "../core/instanceinfo.hpp"
 #include "../core/logcat.hpp"
 #include "../core/plugin.hpp"
 #include "../window/popupwindow.hpp"
@@ -27,6 +26,8 @@
 #include "desktopentry_backend.hpp"
 #include "input_mask.hpp"
 #include "lua_config.hpp"
+#include "file_engine.hpp"
+#include "runtime.hpp"
 #include "panel_window.hpp"
 #include "shell_bridge_impl.hpp"
 #include "util.hpp"
@@ -178,8 +179,8 @@ class WindowsPlugin: public QsEnginePlugin {
 
 	void init() override {
 		qs::windows::installShellBridge();
-		const auto shellDir = QFileInfo(InstanceInfo::CURRENT.configPath).absolutePath();
-		if (!QFileInfo::exists(shellDir + QStringLiteral("/defaults/windows/keybinds.json"))) {
+		if (riceport::runtime::isLinuxShell()) {
+			riceport::runtime::installFileEngine();
 			auto* hyprland = qs::windows::LuaConfig::instance();
 			if (hyprland->load()) QTimer::singleShot(0, QCoreApplication::instance(), [hyprland] { hyprland->start(); });
 		}

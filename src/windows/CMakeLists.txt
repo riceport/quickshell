@@ -177,7 +177,7 @@ target_link_libraries(quickshell-windows PRIVATE
 	mfuuid
 	delayimp
 )
-target_link_libraries(quickshell-windows-init PRIVATE Qt::Quick Qt::QuickPrivate Qt::Qml)
+target_link_libraries(quickshell-windows-init PRIVATE Qt::Quick Qt::QuickPrivate Qt::Qml riceport-runtime)
 set_source_files_properties(animation_timing.cpp PROPERTIES COMPILE_DEFINITIONS QT_STATICPLUGIN)
 
 qs_module_pch(quickshell-windows SET large)

@@ -18,6 +18,10 @@
 #include "localpath.hpp"
 #include "logcat.hpp"
 
+#ifdef _WIN32
+#include "runtime.hpp"
+#endif
+
 QS_LOGGING_CATEGORY(logQsIntercept, "quickshell.interceptor", QtWarningMsg);
 
 QUrl QsUrlInterceptor::intercept(
@@ -30,6 +34,11 @@ QUrl QsUrlInterceptor::intercept(
 	if (url.scheme().length() == 1 && url.scheme().at(0).isLetter()) {
 		url = QUrl::fromLocalFile(url.scheme() % u':' % url.path(QUrl::FullyDecoded));
 		qCDebug(logQsIntercept) << "Rewrote drive path" << originalUrl << "to" << url;
+	}
+
+	if (url.isLocalFile() && url.host().size() == 1) {
+		url = QUrl::fromLocalFile(riceport::runtime::localUrlPath(url));
+		qCDebug(logQsIntercept) << "Rewrote drive host" << originalUrl << "to" << url;
 	}
 
 	if (url.isLocalFile()) {

@@ -4,6 +4,7 @@
 #include <private/qquickwindow_p.h>
 #include <qcontainerfwd.h>
 #include <qcoreevent.h>
+#include <qdir.h>
 #include <qevent.h>
 #include <qguiapplication.h>
 #include <qlogging.h>
@@ -18,7 +19,9 @@
 #include <qquickitem.h>
 #include <qquickwindow.h>
 #include <qregion.h>
+#include <qstandardpaths.h>
 #include <qsurfaceformat.h>
+#include <qsysinfo.h>
 #include <qtenvironmentvariables.h>
 #include <qtmetamacros.h>
 #include <qtypes.h>
@@ -168,6 +171,19 @@ void ProxyWindowBase::ensureQWindow() {
 	    "VK_EXT_external_memory_dma_buf",
 	    "VK_EXT_image_drm_format_modifier",
 	});
+#ifdef _WIN32
+	static const auto pipelineCache = [] {
+		const auto directory = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+		if (directory.isEmpty()) return QString();
+		const auto folder = directory + QStringLiteral("/qtpipelinecache-") + QSysInfo::buildAbi();
+		if (!QDir().mkpath(folder)) return QString();
+		return folder + QStringLiteral("/qqpc_shared");
+	}();
+	if (!pipelineCache.isEmpty()) {
+		graphicsConfig.setPipelineCacheLoadFile(pipelineCache);
+		graphicsConfig.setPipelineCacheSaveFile(pipelineCache);
+	}
+#endif
 	this->window->setGraphicsConfiguration(graphicsConfig);
 }
 

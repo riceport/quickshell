@@ -224,6 +224,7 @@ int launch(const LaunchArgs& args, char** argv) {
 	{
 		qputenv("QT_QPA_PLATFORM", "windows:fontengine=freetype");
 	}
+	qunsetenv("QT_QPA_PLATFORMTHEME");
 
 	_setmaxstdio(8192);
 

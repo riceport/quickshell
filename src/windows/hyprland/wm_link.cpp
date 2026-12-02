@@ -58,7 +58,7 @@ void launchManager() {
 	path += L"riceport-wm.exe";
 	if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) return;
 
-	auto command = L"\"" + path + L"\"";
+	auto command = L"\"" + path + L"\" --attached";
 	STARTUPINFOW startup {};
 	startup.cb = sizeof(startup);
 	PROCESS_INFORMATION process {};

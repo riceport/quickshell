@@ -135,7 +135,7 @@ if (CRASH_HANDLER)
 	add_subdirectory(crash)
 endif()
 
-add_library(quickshell-windows-init OBJECT init.cpp animation_timing.cpp)
+add_library(quickshell-windows-init OBJECT init.cpp animation_timing.cpp linux_standardpaths.cpp)
 
 target_link_libraries(quickshell-windows PRIVATE
 	Riceport::WindowManager

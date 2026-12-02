@@ -21,6 +21,7 @@ struct KeyCombo {
 	uint8_t mods = 0;
 	uint8_t vk = 0;
 	uint8_t lone = 0;
+	uint8_t side = 0;
 
 	[[nodiscard]] bool operator==(const KeyCombo& other) const = default;
 };

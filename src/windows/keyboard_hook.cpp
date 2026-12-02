@@ -160,20 +160,25 @@ void post(HookEvent event, uint32_t id, uint32_t serial) {
 	PostMessageW(target, gMessageBase.load() + event, id, static_cast<LPARAM>(serial));
 }
 
+bool loneMatches(const HookTrigger& trigger, HookTrigger::Kind kind, uint8_t lone, DWORD vk) {
+	return trigger.kind == kind && trigger.combo.lone == lone && (trigger.combo.side == 0 || trigger.combo.side == vk);
+}
+
 void postAll(
     const HookSnapshot& snapshot,
     HookTrigger::Kind kind,
     uint8_t lone,
+    DWORD vk,
     HookEvent event
 ) {
 	for (const auto& trigger: snapshot.triggers) {
-		if (trigger.kind == kind && trigger.combo.lone == lone) post(event, trigger.id, snapshot.serial);
+		if (loneMatches(trigger, kind, lone, vk)) post(event, trigger.id, snapshot.serial);
 	}
 }
 
-bool hasTrigger(const HookSnapshot& snapshot, HookTrigger::Kind kind, uint8_t lone) {
+bool hasTrigger(const HookSnapshot& snapshot, HookTrigger::Kind kind, uint8_t lone, DWORD vk) {
 	for (const auto& trigger: snapshot.triggers) {
-		if (trigger.kind == kind && trigger.combo.lone == lone) return true;
+		if (loneMatches(trigger, kind, lone, vk)) return true;
 	}
 	return false;
 }
@@ -251,14 +256,14 @@ LRESULT onModifier(const HookSnapshot& snapshot, const KBDLLHOOKSTRUCT* info, ui
 
 		if (gTapCandidate != 0) {
 			gTapCandidate = 0;
-		} else if (!blocked && heldModifiers() == 0 && hasTrigger(snapshot, HookTrigger::Tap, bit)) {
+		} else if (!blocked && heldModifiers() == 0 && hasTrigger(snapshot, HookTrigger::Tap, bit, info->vkCode)) {
 			gTapCandidate = bit;
 			gTapStart = info->time;
 		}
 
 		if (!isDown(otherSide(info->vkCode))) {
 			gHoldActive |= bit;
-			postAll(snapshot, HookTrigger::Hold, bit, HookPressed);
+			postAll(snapshot, HookTrigger::Hold, bit, info->vkCode, HookPressed);
 		}
 
 		return 0;
@@ -266,7 +271,7 @@ LRESULT onModifier(const HookSnapshot& snapshot, const KBDLLHOOKSTRUCT* info, ui
 
 	if ((gHoldActive & bit) != 0 && !isDown(otherSide(info->vkCode))) {
 		gHoldActive &= ~bit;
-		postAll(snapshot, HookTrigger::Hold, bit, HookReleased);
+		postAll(snapshot, HookTrigger::Hold, bit, info->vkCode, HookReleased);
 	}
 
 	if (bit == ModSuper && keys::superChord() && !isDown(otherSide(info->vkCode))) {
@@ -284,7 +289,7 @@ LRESULT onModifier(const HookSnapshot& snapshot, const KBDLLHOOKSTRUCT* info, ui
 	if (masked) injectMaskedRelease(info);
 
 	if (info->time - gTapStart <= snapshot.tapTimeoutMs) {
-		postAll(snapshot, HookTrigger::Tap, bit, HookTapped);
+		postAll(snapshot, HookTrigger::Tap, bit, info->vkCode, HookTapped);
 	}
 
 	return masked ? 1 : 0;

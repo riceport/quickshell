@@ -118,6 +118,16 @@ uint8_t modifierFromName(const QString& name) {
 	return modifiers.value(name.toLower(), 0);
 }
 
+uint8_t modifierSideFromName(const QString& name) {
+	static const QHash<QString, uint8_t> sides = {
+	    {"super_l", VK_LWIN},       {"lwin", VK_LWIN},       {"super_r", VK_RWIN},   {"rwin", VK_RWIN},
+	    {"control_l", VK_LCONTROL}, {"control_r", VK_RCONTROL}, {"alt_l", VK_LMENU}, {"alt_r", VK_RMENU},
+	    {"shift_l", VK_LSHIFT},     {"shift_r", VK_RSHIFT},
+	};
+
+	return sides.value(name.toLower(), 0);
+}
+
 bool isDown(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
 
 UINT hotkeyModifiers(uint8_t mods) {
@@ -454,9 +464,11 @@ bool parseKeys(const QString& text, KeyCombo& combo, QString& error) {
 	combo = KeyCombo();
 	uint8_t mods = 0;
 	uint8_t modCount = 0;
+	uint8_t lastSide = 0;
 
 	for (const auto& part: text.split('+')) {
 		auto token = part.trimmed();
+		lastSide = 0;
 
 		if (token.isEmpty()) {
 			error = "empty key name (write \"Plus\" or \"Equal\" for the + key)";
@@ -466,6 +478,7 @@ bool parseKeys(const QString& text, KeyCombo& combo, QString& error) {
 		if (auto bit = modifierFromName(token); bit != 0) {
 			if ((mods & bit) == 0) modCount++;
 			mods |= bit;
+			lastSide = modifierSideFromName(token);
 			continue;
 		}
 
@@ -506,6 +519,7 @@ bool parseKeys(const QString& text, KeyCombo& combo, QString& error) {
 		}
 
 		combo.lone = mods;
+		combo.side = lastSide;
 		return true;
 	}
 

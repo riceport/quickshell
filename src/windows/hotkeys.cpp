@@ -147,6 +147,7 @@ QString actionName(Bind::Action action) {
 	case Bind::Action::Ipc: return "ipc";
 	case Bind::Action::Key: return "key";
 	case Bind::Action::Reload: return "reload";
+	case Bind::Action::Lua: return "lua";
 	default: return "native";
 	}
 }
@@ -558,6 +559,7 @@ HotkeyManager::HotkeyManager(QObject* parent): QObject(parent) {
 	this->reloadTimer.setSingleShot(true);
 	this->reloadTimer.setInterval(200);
 	QObject::connect(&this->reloadTimer, &QTimer::timeout, this, &HotkeyManager::loadFile);
+	QObject::connect(WmMirror::instance(), &WmMirror::hyprlandBindsChanged, this, &HotkeyManager::scheduleReload);
 
 	auto* layouts = sys::KeyboardLayoutWatcher::instance();
 	this->lastLayout = activeKeyboardLayout();
@@ -637,7 +639,54 @@ QString HotkeyManager::defaultFilePath() const {
 
 void HotkeyManager::scheduleReload() { this->reloadTimer.start(); }
 
+bool HotkeyManager::loadLua() {
+	auto* mirror = WmMirror::instance();
+	if (!mirror->hyprlandConfigRequested()) return false;
+	if (mirror->hyprlandBindsKnown() && !mirror->hyprlandConfigLoaded()) return false;
+
+	this->unregisterAll();
+	this->binds.clear();
+	qsizetype skipped = 0;
+	for (const auto& entry: mirror->hyprlandBinds()) {
+		const auto text = [&entry](const char* key) { return entry.value(QString::fromLatin1(key)).toString(); };
+		const auto flag = [&entry](const char* key) { return entry.value(QString::fromLatin1(key)).toBool(); };
+		if (!text("submap").isEmpty() || flag("mouse")) continue;
+		auto bind = Bind();
+		bind.keys = text("keys");
+		bind.description = text("desc");
+		bind.onRelease = flag("release");
+		bind.repeat = flag("repeat");
+
+		QString error;
+		if (!parseKeys(bind.keys, bind.combo, error)) {
+			qCDebug(logHotkeys).noquote() << "Hyprland bind" << bind.keys << "skipped:" << error;
+			skipped++;
+			continue;
+		}
+
+		if (text("disp") == "hl.dsp.global" && !text("arg").isEmpty()) {
+			bind.action = Bind::Action::Global;
+			parseGlobalName(QJsonObject {{"name", text("arg")}}, bind);
+		} else {
+			bind.action = Bind::Action::Lua;
+			bind.luaFunction = static_cast<int>(entry.value(QStringLiteral("fn")).toInteger(-1));
+			bind.argument = text("handler");
+		}
+		this->binds.append(bind);
+	}
+
+	this->parsed = true;
+	this->mConfigPath = mirror->hyprlandConfigPath();
+	this->loadedData.clear();
+	this->registerAll();
+	qCInfo(logHotkeys) << "Loaded" << this->binds.size() << "binds from" << this->mConfigPath << "(" << skipped
+	                   << "need keys Windows cannot bind )";
+	emit this->bindsChanged();
+	return true;
+}
+
 void HotkeyManager::loadFile() {
+	if (this->loadLua()) return;
 	this->userFile = this->readUserFile();
 	auto path = this->profileFilePath();
 	if (path.isEmpty() || !QFileInfo::exists(path)) path = this->userFilePath();
@@ -1185,6 +1234,7 @@ void HotkeyManager::fireBind(const Bind& bind, Phase phase) {
 	case Bind::Action::Ipc: this->runIpc(bind); break;
 	case Bind::Action::Key: KeyboardHook::sendKey(bind.sendVk); break;
 	case Bind::Action::Reload: this->runReload(); break;
+	case Bind::Action::Lua: WmMirror::instance()->invokeLua(bind.luaFunction); break;
 	default: break;
 	}
 }

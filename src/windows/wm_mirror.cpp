@@ -14,7 +14,6 @@
 
 #include "state_channel.hpp"
 #include "shell_bridge.hpp"
-#include "state_link.hpp"
 
 namespace qs::windows {
 
@@ -104,10 +103,6 @@ WmMirror* WmMirror::instance() {
 }
 
 WmMirror::WmMirror() {
-	if (!riceport::state::outOfProcess()) {
-		StateLink::instance()->attach([this](const QCborMap& message) { this->apply(message); });
-		return;
-	}
 	this->channel = new riceport::state::Client(
 	    riceport::state::pipeName(),
 	    [this](const QCborMap& message) { this->apply(message); },
@@ -117,16 +112,11 @@ WmMirror::WmMirror() {
 }
 
 void WmMirror::send(const QCborMap& command) {
-	if (this->channel == nullptr) {
-		StateLink::instance()->handle(command);
-		return;
-	}
 	this->remember(command);
 	this->channel->send(command);
 }
 
 QByteArray WmMirror::hyprQuery(const QCborMap& request) {
-	if (this->channel == nullptr) return StateLink::instance()->query(request);
 	return this->channel->query(request);
 }
 
@@ -153,6 +143,15 @@ void WmMirror::moveWindowToDesktop(HWND hwnd, qsizetype index) {
 	    {QStringLiteral("h"), static_cast<qint64>(reinterpret_cast<quintptr>(hwnd))},
 	    {QStringLiteral("i"), index},
 	});
+}
+
+void WmMirror::loadHyprlandConfig() {
+	this->mHyprConfigRequested = true;
+	this->send({{QStringLiteral("t"), QStringLiteral("hyprConfig")}});
+}
+
+void WmMirror::invokeLua(int function) {
+	this->send({{QStringLiteral("t"), QStringLiteral("luaInvoke")}, {QStringLiteral("fn"), function}});
 }
 
 void WmMirror::remember(const QCborMap& command) {
@@ -182,6 +181,8 @@ void WmMirror::remember(const QCborMap& command) {
 		this->standing.remove(key);
 		this->standingOrder.removeOne(key);
 		return;
+	} else if (type == QStringLiteral("hyprConfig")) {
+		key = type;
 	} else if (type == QStringLiteral("configure")) {
 		key = QStringLiteral("configure:") + command.value(QStringLiteral("k")).toString();
 	} else if (type == QStringLiteral("touchpad") || type == QStringLiteral("workspaceWheel")
@@ -386,6 +387,14 @@ void WmMirror::apply(const QCborMap& message) {
 		emit this->pinched();
 	} else if (type == QStringLiteral("panelLayer")) {
 		emit this->panelLayerRequested(message.value(QStringLiteral("id")).toInteger());
+	} else if (type == QStringLiteral("binds")) {
+		QList<QCborMap> list;
+		for (const auto& entry: message.value(QStringLiteral("list")).toArray()) list.append(entry.toMap());
+		this->mBinds = list;
+		this->mBindsKnown = true;
+		this->mHyprConfigLoaded = message.value(QStringLiteral("loaded")).toBool();
+		this->mHyprConfigPath = message.value(QStringLiteral("path")).toString();
+		emit this->hyprlandBindsChanged();
 	} else if (type == QStringLiteral("windowExe")) {
 		ShellBridge::instance()->noteWindowExe(
 		    message.value(QStringLiteral("app")).toString(),

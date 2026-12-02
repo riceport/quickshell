@@ -26,7 +26,7 @@
 #include "desktopentry_backend.hpp"
 #include "input_mask.hpp"
 #include "linux_standardpaths.hpp"
-#include "lua_config.hpp"
+#include "wm_mirror.hpp"
 #include "file_engine.hpp"
 #include "runtime.hpp"
 #include "panel_window.hpp"
@@ -182,8 +182,7 @@ class WindowsPlugin: public QsEnginePlugin {
 		qs::windows::installShellBridge();
 		if (riceport::runtime::isLinuxShell()) riceport::runtime::installFileEngine();
 		if (riceport::runtime::isLinuxShell() && qEnvironmentVariableIntValue("RICEPORT_ISOLATED") == 0) {
-			auto* hyprland = qs::windows::LuaConfig::instance();
-			if (hyprland->load()) QTimer::singleShot(0, QCoreApplication::instance(), [hyprland] { hyprland->start(); });
+			qs::windows::WmMirror::instance()->loadHyprlandConfig();
 		}
 		qs::windows::optOutOfProcessPowerThrottling();
 		qs::windows::WinAppBar::removeStale();

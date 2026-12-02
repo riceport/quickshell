@@ -1,5 +1,4 @@
 #include "window_frame.hpp"
-#include "window_motion.hpp"
 #include "../../window/proxywindow.hpp"
 
 #include <algorithm>
@@ -125,86 +124,8 @@ bool WindowFrame::ensureVisible(QObject* object) {
     return IsWindowVisible(hwnd) != FALSE;
 }
 
-namespace {
+void WindowFrame::popIn(QObject* /*window*/) {}
 
-std::set<HWND>& pendingPops() {
-	static std::set<HWND> pending; // NOLINT
-	return pending;
-}
+int WindowFrame::popOut(QObject* /*window*/) { return 0; }
 
-class PopShowFilter: public QAbstractNativeEventFilter {
-public:
-	bool nativeEventFilter(const QByteArray& /*type*/, void* message, qintptr* /*result*/) override {
-		auto* msg = static_cast<MSG*>(message);
-		if (msg->message != WM_WINDOWPOSCHANGED) return false;
-		auto& pending = pendingPops();
-		if (pending.empty() || !pending.contains(msg->hwnd)) return false;
-		const auto* pos = reinterpret_cast<const WINDOWPOS*>(msg->lParam); // NOLINT(performance-no-int-to-ptr)
-		if ((pos->flags & SWP_SHOWWINDOW) == 0) return false;
-		pending.erase(msg->hwnd);
-		WindowPop::popIn(msg->hwnd);
-		return false;
-	}
-};
-
-void watchShow(HWND hwnd) {
-	static auto* filter = []() {
-		auto* f = new PopShowFilter();
-		QCoreApplication::instance()->installNativeEventFilter(f);
-		return f;
-	}();
-	(void) filter;
-	pendingPops().insert(hwnd);
-}
-
-}
-
-void WindowFrame::popIn(QObject* object) {
-	auto* window = qobject_cast<QWindow*>(object);
-	if (window == nullptr) return;
-	window->setProperty("qsPopIn", true);
-	auto* hwnd = reinterpret_cast<HWND>(window->winId()); // NOLINT(performance-no-int-to-ptr)
-	WindowPop::popIn(hwnd);
-	if (!window->isVisible()) watchShow(hwnd);
-
-	auto started = std::make_shared<bool>(false);
-	auto begin = [hwnd, started]() {
-		if (*started) return;
-		*started = true;
-		WindowPop::start(hwnd, true);
-	};
-	auto arm = [window, begin]() {
-		if (auto* quick = qobject_cast<QQuickWindow*>(window)) {
-			auto connection = std::make_shared<QMetaObject::Connection>();
-			*connection = QObject::connect(quick, &QQuickWindow::frameSwapped, quick, [begin, connection]() {
-				QObject::disconnect(*connection);
-				QTimer::singleShot(0, begin);
-			}, Qt::QueuedConnection);
-		}
-		QTimer::singleShot(600, window, begin);
-	};
-	if (window->isVisible()) {
-		arm();
-		return;
-	}
-	auto shown = std::make_shared<QMetaObject::Connection>();
-	*shown = QObject::connect(window, &QWindow::visibleChanged, window, [hwnd, arm, shown](bool visible) {
-		if (!visible) return;
-		QObject::disconnect(*shown);
-		WindowPop::popIn(hwnd);
-		arm();
-	}, Qt::DirectConnection);
-}
-namespace {
-const bool POP_HOOK = []() {
-	ProxyWindowBase::beforeShowHook = [](QWindow* window) { WindowFrame::popIn(window); };
-	return true;
-}();
-}
-
-int WindowFrame::popOut(QObject* object) {
-	auto* window = qobject_cast<QWindow*>(object);
-	if (window == nullptr || !window->isVisible()) return 0;
-	return WindowPop::popOut(reinterpret_cast<HWND>(window->winId())); // NOLINT(performance-no-int-to-ptr)
-}
 } // namespace qs::windows::sys

@@ -133,6 +133,13 @@ public:
 	[[nodiscard]] bool isWindowPinned(HWND hwnd);
 	bool pinWindow(HWND hwnd, bool pinned);
 	void moveWindowToDesktop(HWND hwnd, qsizetype index);
+	void loadHyprlandConfig();
+	[[nodiscard]] bool hyprlandConfigRequested() const { return this->mHyprConfigRequested; }
+	[[nodiscard]] bool hyprlandBindsKnown() const { return this->mBindsKnown; }
+	[[nodiscard]] bool hyprlandConfigLoaded() const { return this->mHyprConfigLoaded; }
+	[[nodiscard]] const QString& hyprlandConfigPath() const { return this->mHyprConfigPath; }
+	[[nodiscard]] const QList<QCborMap>& hyprlandBinds() const { return this->mBinds; }
+	void invokeLua(int function);
 
 	void send(const QCborMap& command);
 	void workAreaChanged(bool evenWhenTilingOff);
@@ -166,6 +173,7 @@ signals:
 	void desktopsChanged();
 	void currentDesktopChanged();
 	void desktopAccessorReady();
+	void hyprlandBindsChanged();
 	void specialShownChanged();
 	void specialMembershipChanged();
 	void windowTilingChanged(MirrorWindow* window);
@@ -193,6 +201,11 @@ private:
 	QList<Desktop> mDesktops;
 	qsizetype mCurrentDesktop = -1;
 	bool mDesktopAccessor = false;
+	bool mHyprConfigRequested = false;
+	bool mBindsKnown = false;
+	bool mHyprConfigLoaded = false;
+	QString mHyprConfigPath;
+	QList<QCborMap> mBinds;
 	bool mSpecialShown = false;
 	HMONITOR mSpecialMonitor = nullptr;
 	QHash<QString, QVariant> settings;

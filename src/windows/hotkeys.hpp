@@ -32,6 +32,7 @@ struct Bind {
 		Key,
 		Reload,
 		Native,
+		Lua,
 	};
 
 	enum class Mechanism : quint8 {
@@ -54,6 +55,7 @@ struct Bind {
 	bool onRelease = false;
 	bool repeat = false;
 	QString description;
+	int luaFunction = -1;
 	Mechanism mechanism = Mechanism::None;
 };
 
@@ -105,6 +107,7 @@ private:
 	};
 
 	void loadFile();
+	bool loadLua();
 	void parse(const QByteArray& data, const QString& path);
 	void unregisterAll();
 	void registerAll();

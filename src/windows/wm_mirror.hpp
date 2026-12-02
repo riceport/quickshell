@@ -112,6 +112,12 @@ class WmMirror: public QObject {
 	Q_OBJECT;
 
 public:
+	struct Desktop {
+		QString id;
+		QString name;
+		bool operator==(const Desktop&) const = default;
+	};
+
 	static WmMirror* instance();
 
 	[[nodiscard]] const QList<MirrorWindow*>& windows() const { return this->mWindows; }
@@ -120,6 +126,13 @@ public:
 	[[nodiscard]] qsizetype shownDesktop() const { return this->mShown; }
 	[[nodiscard]] bool specialShown() const { return this->mSpecialShown; }
 	[[nodiscard]] HMONITOR specialMonitor() const { return this->mSpecialMonitor; }
+	[[nodiscard]] const QList<Desktop>& desktops() const { return this->mDesktops; }
+	[[nodiscard]] qsizetype currentDesktop() const { return this->mCurrentDesktop; }
+	[[nodiscard]] bool desktopAccessorLoaded() const { return this->mDesktopAccessor; }
+	[[nodiscard]] bool isWindowOnCurrentDesktop(HWND hwnd);
+	[[nodiscard]] bool isWindowPinned(HWND hwnd);
+	bool pinWindow(HWND hwnd, bool pinned);
+	void moveWindowToDesktop(HWND hwnd, qsizetype index);
 
 	void send(const QCborMap& command);
 	void workAreaChanged(bool evenWhenTilingOff);
@@ -150,6 +163,9 @@ signals:
 	void moveSizeEnded(MirrorWindow* window);
 	void foregroundChanged(HWND hwnd, quint32 time);
 	void shownChanged();
+	void desktopsChanged();
+	void currentDesktopChanged();
+	void desktopAccessorReady();
 	void specialShownChanged();
 	void specialMembershipChanged();
 	void windowTilingChanged(MirrorWindow* window);
@@ -174,6 +190,9 @@ private:
 	QHash<HWND, MirrorWindow*> byHwnd;
 	MirrorWindow* mActive = nullptr;
 	qsizetype mShown = -1;
+	QList<Desktop> mDesktops;
+	qsizetype mCurrentDesktop = -1;
+	bool mDesktopAccessor = false;
 	bool mSpecialShown = false;
 	HMONITOR mSpecialMonitor = nullptr;
 	QHash<QString, QVariant> settings;

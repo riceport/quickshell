@@ -54,7 +54,6 @@
 #include "panel_effects.hpp"
 #include "startup_gate.hpp"
 #include "util.hpp"
-#include "virtual_desktops.hpp"
 #include "wm_mirror.hpp"
 
 namespace qs::windows {
@@ -231,13 +230,13 @@ public:
 			stack = new WinPanelStack();
 
 			QObject::connect(
-			    VirtualDesktops::instance(),
-			    &VirtualDesktops::currentChanged,
-			    VirtualDesktops::instance(),
+			    WmMirror::instance(),
+			    &WmMirror::currentDesktopChanged,
+			    WmMirror::instance(),
 			    [] { stack->followCurrentDesktop(); }
 			);
 
-			QObject::connect(WmMirror::instance(), &WmMirror::panelLayerRequested, VirtualDesktops::instance(), [](qint64 id) {
+			QObject::connect(WmMirror::instance(), &WmMirror::panelLayerRequested, WmMirror::instance(), [](qint64 id) {
 				for (auto* panel: QList(stack->mPanels)) {
 					if (panelId(panel) == id) panel->updateLayer();
 				}
@@ -248,8 +247,8 @@ public:
 	}
 
 	void followCurrentDesktop(bool verify = false) {
-		auto* desktops = VirtualDesktops::instance();
-		auto current = desktops->currentIndex();
+		auto* desktops = WmMirror::instance();
+		auto current = desktops->currentDesktop();
 		auto deferred = false;
 
 		for (auto* panel: this->mPanels) {
@@ -263,8 +262,8 @@ public:
 			}
 
 			auto previous = panel->stuckHwnd == hwnd ? panel->stuckDesktop : -1;
-			if (!desktops->isWindowOnCurrent(hwnd)) {
-				desktops->moveWindow(hwnd, current);
+			if (!desktops->isWindowOnCurrentDesktop(hwnd)) {
+				desktops->moveWindowToDesktop(hwnd, current);
 				panel->unboundHwnd = nullptr;
 			} else if (previous != -1 && previous != current) {
 				panel->unboundHwnd = hwnd;
@@ -275,7 +274,7 @@ public:
 
 		if (!deferred) return;
 		auto generation = ++this->verifyGeneration;
-		QTimer::singleShot(UNBOUND_VERIFY_MS, VirtualDesktops::instance(), [this, generation] {
+		QTimer::singleShot(UNBOUND_VERIFY_MS, WmMirror::instance(), [this, generation] {
 			if (generation == this->verifyGeneration) this->followCurrentDesktop(true);
 		});
 	}
@@ -434,8 +433,8 @@ void WinPanelWindow::connectWindow() {
 	// clang-format on
 
 	QObject::connect(
-	    VirtualDesktops::instance(),
-	    &VirtualDesktops::accessorReady,
+	    WmMirror::instance(),
+	    &WmMirror::desktopAccessorReady,
 	    this,
 	    &WinPanelWindow::onDesktopAccessorReady,
 	    Qt::UniqueConnection
@@ -660,13 +659,13 @@ void WinPanelWindow::stickToAllDesktops() {
 	auto* hwnd = this->hwnd();
 	if (hwnd == nullptr || this->pinnedToAllDesktops || this->mEmbedParent != nullptr) return;
 
-	auto* desktops = VirtualDesktops::instance();
-	auto current = desktops->currentIndex();
+	auto* desktops = WmMirror::instance();
+	auto current = desktops->currentDesktop();
 
 	if (this->stuckHwnd == hwnd && this->stuckDesktop != current
-	    && !desktops->isWindowOnCurrent(hwnd))
+	    && !desktops->isWindowOnCurrentDesktop(hwnd))
 	{
-		desktops->moveWindow(hwnd, current);
+		desktops->moveWindowToDesktop(hwnd, current);
 	}
 
 	this->stuckHwnd = hwnd;
@@ -678,8 +677,8 @@ void WinPanelWindow::stickToAllDesktops() {
 		    || this->mEmbedParent != nullptr)
 			return;
 
-		auto* desktops = VirtualDesktops::instance();
-		if (!desktops->accessorLoaded() || this->pinFailedHwnd == hwnd) return;
+		auto* desktops = WmMirror::instance();
+		if (!desktops->desktopAccessorLoaded() || this->pinFailedHwnd == hwnd) return;
 
 		this->pinnedToAllDesktops = desktops->isWindowPinned(hwnd) || desktops->pinWindow(hwnd, true);
 

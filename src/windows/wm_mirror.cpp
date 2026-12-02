@@ -130,6 +130,31 @@ QByteArray WmMirror::hyprQuery(const QCborMap& request) {
 	return this->channel->query(request);
 }
 
+bool WmMirror::isWindowOnCurrentDesktop(HWND hwnd) {
+	return this->hyprQuery({{QStringLiteral("t"), QStringLiteral("deskOnCurrent")}, {QStringLiteral("h"), static_cast<qint64>(reinterpret_cast<quintptr>(hwnd))}}) == "1";
+}
+
+bool WmMirror::isWindowPinned(HWND hwnd) {
+	return this->hyprQuery({{QStringLiteral("t"), QStringLiteral("deskPinned")}, {QStringLiteral("h"), static_cast<qint64>(reinterpret_cast<quintptr>(hwnd))}}) == "1";
+}
+
+bool WmMirror::pinWindow(HWND hwnd, bool pinned) {
+	return this->hyprQuery({
+	           {QStringLiteral("t"), QStringLiteral("deskPin")},
+	           {QStringLiteral("h"), static_cast<qint64>(reinterpret_cast<quintptr>(hwnd))},
+	           {QStringLiteral("v"), pinned},
+	       })
+	    == "1";
+}
+
+void WmMirror::moveWindowToDesktop(HWND hwnd, qsizetype index) {
+	this->send({
+	    {QStringLiteral("t"), QStringLiteral("deskMove")},
+	    {QStringLiteral("h"), static_cast<qint64>(reinterpret_cast<quintptr>(hwnd))},
+	    {QStringLiteral("i"), index},
+	});
+}
+
 void WmMirror::remember(const QCborMap& command) {
 	const auto type = command.value(QStringLiteral("t")).toString();
 	const auto panelKey = [&command]() {
@@ -312,6 +337,23 @@ void WmMirror::apply(const QCborMap& message) {
 		if (shown == this->mShown) return;
 		this->mShown = shown;
 		emit this->shownChanged();
+	} else if (type == QStringLiteral("desktops")) {
+		QList<Desktop> list;
+		for (const auto& entry: message.value(QStringLiteral("list")).toArray()) {
+			const auto pair = entry.toArray();
+			list.append({.id = pair.at(0).toString(), .name = pair.at(1).toString()});
+		}
+		const auto current = static_cast<qsizetype>(message.value(QStringLiteral("cur")).toInteger());
+		const auto accessor = message.value(QStringLiteral("acc")).toBool();
+		const auto listChanged = list != this->mDesktops;
+		const auto currentChanged = current != this->mCurrentDesktop;
+		const auto accessorReady = accessor && !this->mDesktopAccessor;
+		this->mDesktops = list;
+		this->mCurrentDesktop = current;
+		this->mDesktopAccessor = accessor;
+		if (listChanged) emit this->desktopsChanged();
+		if (currentChanged) emit this->currentDesktopChanged();
+		if (accessorReady) emit this->desktopAccessorReady();
 	} else if (type == QStringLiteral("special")) {
 		this->mSpecialMonitor = reinterpret_cast<HMONITOR>( // NOLINT
 		    static_cast<quintptr>(message.value(QStringLiteral("mon")).toInteger())

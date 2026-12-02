@@ -18,7 +18,6 @@
 
 #include "../../core/model.hpp"
 #include "../../core/qmlscreen.hpp"
-#include "virtual_desktops.hpp"
 #include "../wm_mirror.hpp"
 
 namespace qs::hyprland::ipc {
@@ -100,7 +99,6 @@ public:
 	[[nodiscard]] qint32 focusHistoryId(const HyprlandToplevel* toplevel) const;
 
 	[[nodiscard]] qs::windows::WmMirror* tracker() const { return this->mTracker; }
-	[[nodiscard]] qs::windows::VirtualDesktops* desktops() const { return this->mDesktops; }
 
 	void refreshWorkspaces();
 	void refreshMonitors();
@@ -154,7 +152,6 @@ private:
 	void markFocusOrderDirty(qsizetype from, qsizetype to);
 
 	qs::windows::WmMirror* mTracker = nullptr;
-	qs::windows::VirtualDesktops* mDesktops = nullptr;
 
 	ObjectModel<HyprlandMonitor> mMonitors {this};
 	QList<HyprlandWorkspace*> mAllWorkspaces;

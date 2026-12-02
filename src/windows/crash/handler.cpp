@@ -24,10 +24,8 @@
 #include "../../core/instanceinfo.hpp"
 #include "../../core/logcat.hpp"
 #include "../../core/paths.hpp"
-#include "scratchpad.hpp"
 #include "../taskbar.hpp"
-#include "tiling.hpp"
-#include "window_decorations.hpp"
+#include "util.hpp"
 
 namespace qs::crash {
 
@@ -175,9 +173,7 @@ void handleCrash(const wchar_t* reason, EXCEPTION_POINTERS* ep) {
 		}
 
 		qs::windows::TaskbarManager::restoreForCrash();
-		qs::windows::DecorationManager::restoreForCrash();
-		qs::windows::TilingManager::restoreForCrash();
-		qs::windows::Scratchpad::restoreForCrash();
+		qs::windows::runCrashRestorers();
 
 		auto elapsed = currentEpochMs() - gLaunchTimeMs;
 		if (gLaunchTimeMs == 0 || elapsed >= 10000) {

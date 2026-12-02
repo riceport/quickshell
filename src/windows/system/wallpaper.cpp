@@ -31,7 +31,7 @@
 
 #include "../services/message_window.hpp"
 #include "util.hpp"
-#include "virtual_desktops.hpp"
+#include "../wm_mirror.hpp"
 
 using Microsoft::WRL::ComPtr;
 
@@ -404,15 +404,15 @@ bool Wallpaper::setDesktopWallpapers(const QVariantMap& paths, const QString& fa
 		return false;
 	}
 
-	static const GUID null {};
-	const auto desktopList = VirtualDesktops::instance()->desktops();
+	const auto desktopList = WmMirror::instance()->desktops();
 	auto attempts = 0;
 	auto applied = 0;
 
 	for (const auto& desktop: desktopList) {
-		if (IsEqualGUID(desktop.id, null)) continue;
+		const auto& id = desktop.id;
+		GUID guid {};
+		if (id.isEmpty() || FAILED(IIDFromString(reinterpret_cast<LPCOLESTR>(id.utf16()), &guid))) continue;
 
-		auto id = VirtualDesktops::guidToString(desktop.id);
 		auto target = paths.value(id).toString();
 		if (target.isEmpty()) target = fallback;
 		if (target.isEmpty()) continue;
@@ -425,7 +425,7 @@ bool Wallpaper::setDesktopWallpapers(const QVariantMap& paths, const QString& fa
 		if (current.compare(native, Qt::CaseInsensitive) == 0) continue;
 
 		ComPtr<ShellVirtualDesktop> shellDesktop;
-		hr = manager->FindDesktop(&desktop.id, &shellDesktop);
+		hr = manager->FindDesktop(&guid, &shellDesktop);
 		if (FAILED(hr) || !shellDesktop) {
 			qCWarning(logWallpaper) << "FindDesktop failed for" << id << ":" << Qt::hex << hr;
 			continue;
@@ -451,41 +451,26 @@ void Wallpaper::trackDesktops() {
 	if (this->mTrackingDesktops) return;
 	this->mTrackingDesktops = true;
 
-	auto* virtualDesktops = VirtualDesktops::instance();
-	QObject::connect(
-	    virtualDesktops,
-	    &VirtualDesktops::currentChanged,
-	    this,
-	    &Wallpaper::currentDesktopChanged
-	);
-	QObject::connect(
-	    virtualDesktops,
-	    &VirtualDesktops::desktopsChanged,
-	    this,
-	    &Wallpaper::desktopsChanged
-	);
+	auto* mirror = WmMirror::instance();
+	QObject::connect(mirror, &WmMirror::currentDesktopChanged, this, &Wallpaper::currentDesktopChanged);
+	QObject::connect(mirror, &WmMirror::desktopsChanged, this, &Wallpaper::desktopsChanged);
 }
 
 QString Wallpaper::currentDesktop() {
 	this->trackDesktops();
 
-	static const GUID null {};
-	auto* virtualDesktops = VirtualDesktops::instance();
-	auto index = virtualDesktops->currentIndex();
-	if (index < 0 || index >= virtualDesktops->count()) return {};
-
-	const auto& id = virtualDesktops->desktops().at(index).id;
-	return IsEqualGUID(id, null) ? QString() : VirtualDesktops::guidToString(id);
+	auto* mirror = WmMirror::instance();
+	auto index = mirror->currentDesktop();
+	if (index < 0 || index >= mirror->desktops().size()) return {};
+	return mirror->desktops().at(index).id;
 }
 
 QVariantList Wallpaper::desktops() {
 	this->trackDesktops();
 
-	static const GUID null {};
 	QVariantList list;
-	for (const auto& desktop: VirtualDesktops::instance()->desktops()) {
-		auto id = IsEqualGUID(desktop.id, null) ? QString() : VirtualDesktops::guidToString(desktop.id);
-		list.append(QVariantMap {{"id", id}, {"name", desktop.name}});
+	for (const auto& desktop: WmMirror::instance()->desktops()) {
+		list.append(QVariantMap {{"id", desktop.id}, {"name", desktop.name}});
 	}
 
 	return list;

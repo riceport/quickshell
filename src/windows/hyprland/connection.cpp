@@ -24,7 +24,6 @@
 #include "../input_mask.hpp"
 #include "../shell_bridge_impl.hpp"
 #include "util.hpp"
-#include "virtual_desktops.hpp"
 #include "wm_link.hpp"
 #include "../wm_mirror.hpp"
 #include "hyprland_toplevel.hpp"
@@ -112,8 +111,7 @@ HyprlandIpc* HyprlandIpc::instance() {
 }
 
 HyprlandIpc::HyprlandIpc()
-    : mTracker(WmMirror::instance())
-    , mDesktops(VirtualDesktops::instance()) {
+    : mTracker(WmMirror::instance()) {
 	qs::windows::setEventPublisher([this](const QByteArray& name, const QByteArray& data) {
 		this->emitEvent(name, data);
 	});
@@ -149,8 +147,8 @@ HyprlandIpc::HyprlandIpc()
 	QObject::connect(this->mTracker, &WmMirror::windowRemoved, this, &HyprlandIpc::onWindowRemoved);
 	QObject::connect(this->mTracker, &WmMirror::activeWindowChanged, this, &HyprlandIpc::onActiveWindowChanged);
 	QObject::connect(this->mTracker, &WmMirror::flushed, this, &HyprlandIpc::onTrackerFlushed);
-	QObject::connect(this->mDesktops, &VirtualDesktops::desktopsChanged, this, &HyprlandIpc::onDesktopsChanged);
-	QObject::connect(this->mDesktops, &VirtualDesktops::currentChanged, this, &HyprlandIpc::onCurrentDesktopChanged);
+	QObject::connect(this->mTracker, &WmMirror::desktopsChanged, this, &HyprlandIpc::onDesktopsChanged);
+	QObject::connect(this->mTracker, &WmMirror::currentDesktopChanged, this, &HyprlandIpc::onCurrentDesktopChanged);
 	QObject::connect(this->mTracker, &WmMirror::shownChanged, this, &HyprlandIpc::onCurrentDesktopChanged);
 	// clang-format on
 
@@ -397,7 +395,7 @@ void HyprlandIpc::syncMonitors(bool initial) {
 }
 
 void HyprlandIpc::syncWorkspaces(bool initial) {
-	const auto& desktops = this->mDesktops->desktops();
+	const auto& desktops = this->mTracker->desktops();
 	auto count = desktops.length();
 	auto& list = this->mAllWorkspaces;
 

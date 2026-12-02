@@ -1,5 +1,7 @@
 #include "wm_mirror.hpp"
 
+#include <utility>
+
 #include <qcborarray.h>
 #include <qcbormap.h>
 #include <qcborvalue.h>
@@ -10,6 +12,8 @@
 #include <qscreen.h>
 #include <qstring.h>
 
+#include "state_channel.hpp"
+#include "shell_bridge.hpp"
 #include "state_link.hpp"
 
 namespace qs::windows {
@@ -100,13 +104,89 @@ WmMirror* WmMirror::instance() {
 }
 
 WmMirror::WmMirror() {
-	StateLink::instance()->attach([this](const QCborMap& message) { this->apply(message); });
+	if (!riceport::state::outOfProcess()) {
+		StateLink::instance()->attach([this](const QCborMap& message) { this->apply(message); });
+		return;
+	}
+	this->channel = new riceport::state::Client(
+	    riceport::state::pipeName(),
+	    [this](const QCborMap& message) { this->apply(message); },
+	    this
+	);
+	QObject::connect(this->channel, &riceport::state::Client::connected, this, &WmMirror::reconnected);
 }
 
-void WmMirror::send(const QCborMap& command) { StateLink::instance()->handle(command); }
+void WmMirror::send(const QCborMap& command) {
+	if (this->channel == nullptr) {
+		StateLink::instance()->handle(command);
+		return;
+	}
+	this->remember(command);
+	this->channel->send(command);
+}
 
 QByteArray WmMirror::hyprQuery(const QCborMap& request) {
-	return StateLink::instance()->query(request);
+	if (this->channel == nullptr) return StateLink::instance()->query(request);
+	return this->channel->query(request);
+}
+
+void WmMirror::remember(const QCborMap& command) {
+	const auto type = command.value(QStringLiteral("t")).toString();
+	const auto panelKey = [&command]() {
+		return QStringLiteral("panel:") + QString::number(command.value(QStringLiteral("id")).toInteger());
+	};
+	QString key;
+	auto stored = command;
+	if (type == QStringLiteral("watchSettings")) {
+		key = QStringLiteral("watch:") + command.value(QStringLiteral("g")).toString();
+	} else if (type == QStringLiteral("panelAdd")) {
+		key = panelKey();
+	} else if (type == QStringLiteral("panelStack")) {
+		key = panelKey();
+		if (this->standing.value(key).value(QStringLiteral("t")).toString() == QStringLiteral("panelAdd")) {
+			stored.insert(QStringLiteral("t"), QStringLiteral("panelAdd"));
+		}
+	} else if (type == QStringLiteral("panelRemove")) {
+		key = panelKey();
+		auto found = this->standing.find(key);
+		if (found == this->standing.end()) return;
+		found->insert(QStringLiteral("t"), QStringLiteral("panelStack"));
+		return;
+	} else if (type == QStringLiteral("panelForget")) {
+		key = panelKey();
+		this->standing.remove(key);
+		this->standingOrder.removeOne(key);
+		return;
+	} else if (type == QStringLiteral("configure")) {
+		key = QStringLiteral("configure:") + command.value(QStringLiteral("k")).toString();
+	} else if (type == QStringLiteral("touchpad") || type == QStringLiteral("workspaceWheel")
+	           || type == QStringLiteral("fullscreenApp") || type == QStringLiteral("superDragSuspended")
+	           || type == QStringLiteral("shellMouseHook"))
+	{
+		key = type;
+	} else {
+		return;
+	}
+	if (!this->standing.contains(key)) this->standingOrder.append(key);
+	this->standing.insert(key, stored);
+}
+
+void WmMirror::reconnected() {
+	if (!this->everConnected) {
+		this->everConnected = true;
+		return;
+	}
+	this->stale = QSet<HWND>(this->byHwnd.keyBegin(), this->byHwnd.keyEnd());
+	for (const auto& key: this->standingOrder) this->channel->send(this->standing.value(key));
+}
+
+void WmMirror::dropWindow(HWND hwnd) {
+	auto* window = this->byHwnd.take(hwnd);
+	if (window == nullptr) return;
+	this->mWindows.removeOne(window);
+	if (this->mActive == window) this->mActive = nullptr;
+	emit this->windowRemoved(window);
+	window->deleteLater();
 }
 
 void WmMirror::workAreaChanged(bool evenWhenTilingOff) {
@@ -196,19 +276,21 @@ void WmMirror::apply(const QCborMap& message) {
 		if (auto* window = this->windowAt(address)) window->apply(message);
 	} else if (type == QStringLiteral("add")) {
 		auto* hwnd = hwndFrom(address);
-		if (this->byHwnd.contains(hwnd)) return;
+		this->stale.remove(hwnd);
+		if (auto* known = this->byHwnd.value(hwnd)) {
+			known->apply(message);
+			return;
+		}
 		auto* window = new MirrorWindow(this, hwnd);
 		window->apply(message);
 		this->mWindows.append(window);
 		this->byHwnd.insert(hwnd, window);
 		emit this->windowAdded(window);
 	} else if (type == QStringLiteral("remove")) {
-		auto* window = this->byHwnd.take(hwndFrom(address));
-		if (window == nullptr) return;
-		this->mWindows.removeOne(window);
-		if (this->mActive == window) this->mActive = nullptr;
-		emit this->windowRemoved(window);
-		window->deleteLater();
+		this->dropWindow(hwndFrom(address));
+	} else if (type == QStringLiteral("ready")) {
+		const auto gone = std::exchange(this->stale, {});
+		for (auto* hwnd: gone) this->dropWindow(hwnd);
 	} else if (type == QStringLiteral("active")) {
 		auto* window = this->windowAt(address);
 		if (window == this->mActive) return;
@@ -262,6 +344,24 @@ void WmMirror::apply(const QCborMap& message) {
 		emit this->pinched();
 	} else if (type == QStringLiteral("panelLayer")) {
 		emit this->panelLayerRequested(message.value(QStringLiteral("id")).toInteger());
+	} else if (type == QStringLiteral("windowExe")) {
+		ShellBridge::instance()->noteWindowExe(
+		    message.value(QStringLiteral("app")).toString(),
+		    message.value(QStringLiteral("exe")).toString()
+		);
+	} else if (type == QStringLiteral("global")) {
+		ShellBridge::instance()->triggerGlobal(message.value(QStringLiteral("name")).toString());
+	} else if (type == QStringLiteral("exec")) {
+		ShellBridge::instance()->exec(message.value(QStringLiteral("line")).toString());
+	} else if (type == QStringLiteral("screenZoom")) {
+		ShellBridge::instance()->screenZoom(message.value(QStringLiteral("action")).toString());
+	} else if (type == QStringLiteral("submap")) {
+		ShellBridge::instance()->submap(message.value(QStringLiteral("name")).toString());
+	} else if (type == QStringLiteral("event")) {
+		ShellBridge::instance()->publishEvent(
+		    message.value(QStringLiteral("name")).toByteArray(),
+		    message.value(QStringLiteral("data")).toByteArray()
+		);
 	}
 }
 

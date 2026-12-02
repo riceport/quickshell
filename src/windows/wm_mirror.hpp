@@ -7,12 +7,17 @@
 #include <qproperty.h>
 #include <qrect.h>
 #include <qscreen.h>
+#include <qset.h>
 #include <qstring.h>
 #include <qt_windows.h>
 #include <qtclasshelpermacros.h>
 #include <qtmetamacros.h>
 #include <qtypes.h>
 #include <qvariant.h>
+
+namespace riceport::state {
+class Client;
+}
 
 namespace qs::windows {
 
@@ -160,7 +165,10 @@ private:
 	Q_DISABLE_COPY_MOVE(WmMirror);
 
 	void apply(const QCborMap& message);
+	void remember(const QCborMap& command);
+	void reconnected();
 	[[nodiscard]] MirrorWindow* windowAt(const QCborValue& address) const;
+	void dropWindow(HWND hwnd);
 
 	QList<MirrorWindow*> mWindows;
 	QHash<HWND, MirrorWindow*> byHwnd;
@@ -169,6 +177,11 @@ private:
 	bool mSpecialShown = false;
 	HMONITOR mSpecialMonitor = nullptr;
 	QHash<QString, QVariant> settings;
+	riceport::state::Client* channel = nullptr;
+	bool everConnected = false;
+	QSet<HWND> stale;
+	QHash<QString, QCborMap> standing;
+	QList<QString> standingOrder;
 };
 
 } // namespace qs::windows

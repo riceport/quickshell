@@ -139,6 +139,7 @@ add_library(quickshell-windows-init OBJECT init.cpp animation_timing.cpp linux_s
 
 target_link_libraries(quickshell-windows PRIVATE
 	Riceport::WindowManager
+	Riceport::State
 	Qt::Quick
 	Qt::QuickPrivate
 	Qt::Network

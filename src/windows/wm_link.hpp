@@ -6,7 +6,7 @@
 #include <qobject.h>
 #include <qstring.h>
 
-namespace qs::hyprland::ipc {
+namespace qs::windows {
 
 class WmLink: public QObject {
 	Q_OBJECT;
@@ -15,7 +15,6 @@ public:
 	static WmLink* instance();
 
 	void start();
-	void publish(const QByteArray& name, const QByteArray& data);
 	void setRequestHandler(std::function<QByteArray(const QString&)> handler);
 
 private:
@@ -26,4 +25,4 @@ private:
 	void run();
 };
 
-} // namespace qs::hyprland::ipc
+} // namespace qs::windows

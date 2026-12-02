@@ -19,6 +19,8 @@ qt_add_library(quickshell-windows STATIC
 	startup_gate.cpp
 	shell_bridge_impl.cpp
 	wm_mirror.cpp
+	wm_link.cpp
+	wm_provider.cpp
 	appbar.cpp
 	input_mask.cpp
 	panel_window.cpp
@@ -178,6 +180,8 @@ target_link_libraries(quickshell-windows PRIVATE
 	mfreadwrite
 	mfuuid
 	delayimp
+	riceport-ipc
+	quickshell-build
 )
 target_link_libraries(quickshell-windows-init PRIVATE Qt::Quick Qt::QuickPrivate Qt::Qml riceport-runtime)
 set_source_files_properties(animation_timing.cpp PROPERTIES COMPILE_DEFINITIONS QT_STATICPLUGIN)

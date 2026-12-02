@@ -16,11 +16,10 @@
 
 #include "pipes.hpp"
 
-namespace qs::hyprland::ipc {
+namespace qs::windows {
 
 namespace {
 
-constexpr size_t MAX_QUEUED_EVENTS = 4096;
 constexpr DWORD RECONNECT_MS = 2000;
 constexpr ULONGLONG LAUNCH_INTERVAL_MS = 30000;
 
@@ -126,18 +125,6 @@ QByteArray WmLink::answer(const QString& request) {
 	return this->handler ? this->handler(request) : QByteArray("shell not ready");
 }
 
-void WmLink::publish(const QByteArray& name, const QByteArray& data) {
-	auto line = QByteArray("E ") + name + ">>" + data;
-	line.replace('\n', ' ');
-	line.append('\n');
-	{
-		std::lock_guard lock(queueMutex);
-		if (!connected || queue.size() >= MAX_QUEUED_EVENTS) return;
-		queue.push_back(std::move(line));
-	}
-	queueReady.notify_one();
-}
-
 void WmLink::run() {
 	const auto base = riceport::wm::pipeBase();
 	ULONGLONG lastLaunch = 0;
@@ -221,4 +208,4 @@ void WmLink::run() {
 	}
 }
 
-} // namespace qs::hyprland::ipc
+} // namespace qs::windows

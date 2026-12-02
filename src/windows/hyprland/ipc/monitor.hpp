@@ -1,10 +1,10 @@
 #pragma once
 
+#include <qbytearrayview.h>
 #include <qcontainerfwd.h>
 #include <qobject.h>
 #include <qproperty.h>
 #include <qqmlintegration.h>
-#include <qscreen.h>
 #include <qtmetamacros.h>
 #include <qtypes.h>
 
@@ -25,19 +25,25 @@ class HyprlandMonitor: public QObject {
 	Q_PROPERTY(qint32 width READ default NOTIFY widthChanged BINDABLE bindableWidth);
 	Q_PROPERTY(qint32 height READ default NOTIFY heightChanged BINDABLE bindableHeight);
 	Q_PROPERTY(qreal scale READ default NOTIFY scaleChanged BINDABLE bindableScale);
+	/// Last json returned for this monitor, as a javascript object.
+	///
+	/// > [!WARNING] This is *not* updated unless the monitor object is fetched again from
+	/// > Hyprland. If you need a value that is subject to change and does not have a dedicated
+	/// > property, run @@Hyprland.refreshMonitors() and wait for this property to update.
 	Q_PROPERTY(QVariantMap lastIpcObject READ lastIpcObject NOTIFY lastIpcObjectChanged);
+	/// The currently active workspace on this monitor. May be null.
 	Q_PROPERTY(qs::hyprland::ipc::HyprlandWorkspace* activeWorkspace READ default NOTIFY activeWorkspaceChanged BINDABLE bindableActiveWorkspace);
+	/// If the monitor is currently focused.
 	Q_PROPERTY(bool focused READ default NOTIFY focusedChanged BINDABLE bindableFocused);
 	// clang-format on
 	QML_ELEMENT;
 	QML_UNCREATABLE("HyprlandMonitors must be retrieved from the HyprlandIpc object.");
 
 public:
-	explicit HyprlandMonitor(HyprlandIpc* ipc, QScreen* screen);
+	explicit HyprlandMonitor(HyprlandIpc* ipc): QObject(ipc), ipc(ipc) {}
 
-	[[nodiscard]] QScreen* screen() const { return this->mScreen; }
-	void updateFromScreen(qint32 id);
-	void refreshIpcObject();
+	void updateInitial(qint32 id, const QString& name, const QString& description);
+	void updateFromObject(QVariantMap object);
 
 	[[nodiscard]] QBindable<qint32> bindableId() { return &this->bId; }
 	[[nodiscard]] QBindable<QString> bindableName() { return &this->bName; }
@@ -48,13 +54,13 @@ public:
 	[[nodiscard]] QBindable<qint32> bindableHeight() { return &this->bHeight; }
 	[[nodiscard]] QBindable<qreal> bindableScale() { return &this->bScale; }
 
-	[[nodiscard]] QBindable<HyprlandWorkspace*> bindableActiveWorkspace() const {
-		return &this->bActiveWorkspace;
-	}
+	[[nodiscard]] QBindable<HyprlandWorkspace*> bindableActiveWorkspace() const;
 
 	[[nodiscard]] QBindable<bool> bindableFocused() const { return &this->bFocused; }
 
-	[[nodiscard]] QVariantMap lastIpcObject() const { return this->mLastIpcObject; }
+	[[nodiscard]] QVariantMap lastIpcObject() const;
+
+	void setActiveWorkspace(HyprlandWorkspace* workspace);
 
 signals:
 	void idChanged();
@@ -69,9 +75,12 @@ signals:
 	void activeWorkspaceChanged();
 	void focusedChanged();
 
+private slots:
+	void onActiveWorkspaceDestroyed();
+
 private:
 	HyprlandIpc* ipc;
-	QScreen* mScreen;
+
 	QVariantMap mLastIpcObject;
 
 	// clang-format off
@@ -82,7 +91,7 @@ private:
 	Q_OBJECT_BINDABLE_PROPERTY(HyprlandMonitor, qint32, bY, &HyprlandMonitor::yChanged);
 	Q_OBJECT_BINDABLE_PROPERTY(HyprlandMonitor, qint32, bWidth, &HyprlandMonitor::widthChanged);
 	Q_OBJECT_BINDABLE_PROPERTY(HyprlandMonitor, qint32, bHeight, &HyprlandMonitor::heightChanged);
-	Q_OBJECT_BINDABLE_PROPERTY_WITH_ARGS(HyprlandMonitor, qreal, bScale, 1.0, &HyprlandMonitor::scaleChanged);
+	Q_OBJECT_BINDABLE_PROPERTY(HyprlandMonitor, qreal, bScale, &HyprlandMonitor::scaleChanged);
 	Q_OBJECT_BINDABLE_PROPERTY(HyprlandMonitor, HyprlandWorkspace*, bActiveWorkspace, &HyprlandMonitor::activeWorkspaceChanged);
 	Q_OBJECT_BINDABLE_PROPERTY(HyprlandMonitor, bool, bFocused, &HyprlandMonitor::focusedChanged);
 	// clang-format on

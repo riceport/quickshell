@@ -3,8 +3,8 @@
 #include <qobject.h>
 #include <qproperty.h>
 
-#include "../../core/model.hpp"
-#include "../../core/qmlscreen.hpp"
+#include "../../../core/model.hpp"
+#include "../../../core/qmlscreen.hpp"
 #include "connection.hpp"
 #include "monitor.hpp"
 
@@ -45,11 +45,15 @@ HyprlandMonitor* HyprlandIpcQml::monitorFor(QuickshellScreenInfo* screen) {
 	return HyprlandIpc::instance()->monitorFor(screen);
 }
 
-void HyprlandIpcQml::refreshMonitors() { HyprlandIpc::instance()->refreshMonitors(); }
-void HyprlandIpcQml::refreshWorkspaces() { HyprlandIpc::instance()->refreshWorkspaces(); }
+void HyprlandIpcQml::refreshMonitors() { HyprlandIpc::instance()->refreshMonitors(false); }
+void HyprlandIpcQml::refreshWorkspaces() { HyprlandIpc::instance()->refreshWorkspaces(false); }
 void HyprlandIpcQml::refreshToplevels() { HyprlandIpc::instance()->refreshToplevels(); }
 QString HyprlandIpcQml::requestSocketPath() { return HyprlandIpc::instance()->requestSocketPath(); }
 QString HyprlandIpcQml::eventSocketPath() { return HyprlandIpc::instance()->eventSocketPath(); }
+
+QBindable<bool> HyprlandIpcQml::bindableUsingLua() {
+	return HyprlandIpc::instance()->bindableUsingLua();
+}
 
 QBindable<HyprlandMonitor*> HyprlandIpcQml::bindableFocusedMonitor() {
 	return HyprlandIpc::instance()->bindableFocusedMonitor();

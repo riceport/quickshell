@@ -1,7 +1,6 @@
 #include "shell_bridge_impl.hpp"
 
 #include <cstdint>
-#include <functional>
 #include <utility>
 
 #include <qbytearray.h>
@@ -31,8 +30,6 @@ namespace {
 
 namespace runtime = riceport::runtime;
 Q_LOGGING_CATEGORY(logDispatch, "quickshell.hyprland.dispatch", QtWarningMsg);
-
-std::function<void(const QByteArray&, const QByteArray&)> eventPublisher; // NOLINT
 
 void launchCommandLine(const QString& line) {
 	auto commandLine = line.toStdWString();
@@ -119,9 +116,7 @@ public:
 		hotkeys->setPassthrough(name.trimmed() != "reset" && !hotkeys->passthrough());
 	}
 
-	void publishEvent(const QByteArray& name, const QByteArray& data) override {
-		if (eventPublisher) eventPublisher(name, data);
-	}
+	void publishEvent(const QByteArray& /*name*/, const QByteArray& /*data*/) override {}
 
 	void spawn(const QString& command, const QHash<QString, QString>& environment, bool session) override {
 		QProcess process;
@@ -141,10 +136,6 @@ public:
 void installShellBridge() {
 	static auto* bridge = new QuickshellBridge();
 	ShellBridge::install(bridge);
-}
-
-void setEventPublisher(std::function<void(const QByteArray&, const QByteArray&)> publisher) {
-	eventPublisher = std::move(publisher);
 }
 
 } // namespace qs::windows

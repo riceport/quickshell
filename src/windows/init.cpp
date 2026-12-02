@@ -27,6 +27,7 @@
 #include "input_mask.hpp"
 #include "linux_standardpaths.hpp"
 #include "wm_mirror.hpp"
+#include "wm_provider.hpp"
 #include "file_engine.hpp"
 #include "runtime.hpp"
 #include "panel_window.hpp"
@@ -184,6 +185,7 @@ class WindowsPlugin: public QsEnginePlugin {
 		if (riceport::runtime::isLinuxShell() && qEnvironmentVariableIntValue("RICEPORT_ISOLATED") == 0) {
 			qs::windows::WmMirror::instance()->loadHyprlandConfig();
 		}
+		if (qEnvironmentVariableIntValue("RICEPORT_ISOLATED") == 0) qs::windows::startWmProvider();
 		qs::windows::optOutOfProcessPowerThrottling();
 		qs::windows::WinAppBar::removeStale();
 		qs::windows::installAnimationTiming();

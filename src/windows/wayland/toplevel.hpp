@@ -59,6 +59,7 @@ public:
 	void setFullscreen(bool fullscreen);
 
 	[[nodiscard]] qs::windows::MirrorWindow* window() const { return this->mWindow; }
+	[[nodiscard]] qs::windows::MirrorWindow* implHandle() const { return this->mWindow; }
 
 signals:
 	void closed();
@@ -85,6 +86,7 @@ public:
 
 	[[nodiscard]] Toplevel* forWindow(qs::windows::MirrorWindow* window) const;
 	[[nodiscard]] Toplevel* forAddress(quint64 address) const;
+	[[nodiscard]] Toplevel* forImpl(qs::windows::MirrorWindow* impl) const { return this->forWindow(impl); }
 
 	[[nodiscard]] ObjectModel<Toplevel>* toplevels();
 

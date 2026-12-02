@@ -408,11 +408,6 @@ void WmMirror::apply(const QCborMap& message) {
 		ShellBridge::instance()->screenZoom(message.value(QStringLiteral("action")).toString());
 	} else if (type == QStringLiteral("submap")) {
 		ShellBridge::instance()->submap(message.value(QStringLiteral("name")).toString());
-	} else if (type == QStringLiteral("event")) {
-		ShellBridge::instance()->publishEvent(
-		    message.value(QStringLiteral("name")).toByteArray(),
-		    message.value(QStringLiteral("data")).toByteArray()
-		);
 	}
 }
 

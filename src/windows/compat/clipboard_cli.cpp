@@ -20,6 +20,7 @@
 #include <qstringconverter.h>
 #include <qstringlist.h>
 #include <qt_windows.h>
+#include <ole2.h>
 #include <qurl.h>
 
 namespace {
@@ -359,12 +360,13 @@ int copy(const QStringList& args) {
 			delete mime;
 			return fail("wl-copy", "could not read image data");
 		}
-		mime->setImageData(image);
+		mime->setImageData(image.convertToFormat(image.hasAlphaChannel() ? QImage::Format_ARGB32 : QImage::Format_RGB32));
 		mime->setData(type, data);
 	} else {
 		mime->setData(type, data);
 	}
 	QGuiApplication::clipboard()->setMimeData(mime);
+	OleFlushClipboard();
 	return 0;
 }
 

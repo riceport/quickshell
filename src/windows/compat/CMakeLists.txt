@@ -83,7 +83,7 @@ qt_add_executable(cliphist clipboard_cli.cpp)
 set_target_properties(cliphist PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 target_compile_features(cliphist PRIVATE cxx_std_20)
 target_compile_definitions(cliphist PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(cliphist PRIVATE Qt::Gui)
+target_link_libraries(cliphist PRIVATE Qt::Gui ole32)
 add_custom_command(TARGET cliphist POST_BUILD
 	COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:cliphist>" "${CMAKE_BINARY_DIR}/wl-copy.exe"
 	COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:cliphist>" "${CMAKE_BINARY_DIR}/wl-paste.exe"

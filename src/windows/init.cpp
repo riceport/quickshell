@@ -181,7 +181,14 @@ class WindowsPlugin: public QsEnginePlugin {
 
 	void init() override {
 		qs::windows::installShellBridge();
-		if (riceport::runtime::isLinuxShell()) riceport::runtime::installFileEngine();
+		if (riceport::runtime::isLinuxShell()) {
+			riceport::runtime::installFileEngine();
+			for (const auto* name: {"HYPRLAND_INSTANCE_SIGNATURE", "XDG_RUNTIME_DIR"}) {
+				if (qEnvironmentVariableIsSet(name)) continue;
+				const auto value = riceport::runtime::environmentValue(QString::fromLatin1(name));
+				if (!value.isEmpty()) qputenv(name, value.toUtf8());
+			}
+		}
 		if (riceport::runtime::isLinuxShell() && qEnvironmentVariableIntValue("RICEPORT_ISOLATED") == 0) {
 			qs::windows::WmMirror::instance()->loadHyprlandConfig();
 		}

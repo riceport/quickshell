@@ -15,6 +15,12 @@ set_target_properties(pidof PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_
 target_compile_features(pidof PRIVATE cxx_std_20)
 install(TARGETS pidof RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
+add_executable(lspci lspci.cpp)
+set_target_properties(lspci PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+target_compile_features(lspci PRIVATE cxx_std_20)
+target_link_libraries(lspci PRIVATE setupapi)
+install(TARGETS lspci RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+
 qt_add_executable(grim grim.cpp ../capture.cpp ../capture.hpp)
 set_target_properties(grim PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 target_compile_features(grim PRIVATE cxx_std_20)

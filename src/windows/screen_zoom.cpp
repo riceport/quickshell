@@ -8,6 +8,7 @@
 #include <mutex>
 
 #include <qcoreapplication.h>
+#include <qdebug.h>
 #include <qeasingcurve.h>
 #include <qelapsedtimer.h>
 #include <qlogging.h>

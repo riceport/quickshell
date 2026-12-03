@@ -10,6 +10,42 @@ target_compile_features(xdg-open PRIVATE cxx_std_20)
 target_compile_definitions(xdg-open PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_link_libraries(xdg-open PRIVATE shell32 shlwapi)
 
+add_executable(pidof pidof.cpp)
+set_target_properties(pidof PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+target_compile_features(pidof PRIVATE cxx_std_20)
+install(TARGETS pidof RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+
+qt_add_executable(grim grim.cpp ../capture.cpp ../capture.hpp)
+set_target_properties(grim PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+target_compile_features(grim PRIVATE cxx_std_20)
+target_link_libraries(grim PRIVATE Qt::Gui Riceport::WindowPlatform d3d11 dxgi windowsapp runtimeobject)
+install(TARGETS grim RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+
+qt_add_executable(gpu-screen-recorder
+	gpu_screen_recorder.cpp
+	../recorder/recording.cpp
+	../recorder/region_capture.cpp
+	../recorder/mp4_writer.cpp
+	../recorder/audio_capture.cpp
+	../recorder/audio_dsp.cpp
+	../system/registry_util.cpp
+	../cursor_image.cpp
+	../screen_zoom.cpp
+)
+set_target_properties(gpu-screen-recorder PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+target_compile_features(gpu-screen-recorder PRIVATE cxx_std_20)
+target_link_libraries(gpu-screen-recorder PRIVATE
+	Qt::Gui Riceport::WindowPlatform advapi32 d3d11 d3dcompiler dcomp dwmapi dxgi gdi32 magnification
+	mf mfplat mfreadwrite mfuuid ole32 runtimeobject user32 uuid windowsapp winmm
+)
+install(TARGETS gpu-screen-recorder RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+
+qt_add_executable(slurp slurp.cpp)
+set_target_properties(slurp PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+target_compile_features(slurp PRIVATE cxx_std_20)
+target_link_libraries(slurp PRIVATE Qt::Widgets)
+install(TARGETS slurp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+
 set(RICEPORT_APP_ALIASES
 	foot kitty ghostty alacritty wezterm konsole kgx gnome-terminal gnome-console ptyxis xfce4-terminal lxterminal
 	terminator tilix st urxvt uxterm xterm

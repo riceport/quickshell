@@ -53,12 +53,13 @@ set(RICEPORT_APP_ALIASES
 	google-chrome-stable google-chrome zen-browser firefox firefox-esr brave brave-browser chromium chromium-browser
 	microsoft-edge-stable opera vivaldi vivaldi-stable librewolf floorp waterfox
 	kate kwrite gnome-text-editor gedit mousepad xed pluma featherpad leafpad l3afpad
+	discord spotify todoist whatsapp feishin obsidian steam telegram-desktop
 )
 add_executable(riceport-app-alias app_alias.cpp)
 set_target_properties(riceport-app-alias PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/app-aliases")
 target_compile_features(riceport-app-alias PRIVATE cxx_std_20)
 target_compile_definitions(riceport-app-alias PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(riceport-app-alias PRIVATE shell32 shlwapi)
+target_link_libraries(riceport-app-alias PRIVATE ole32 shell32 shlwapi)
 foreach(alias IN LISTS RICEPORT_APP_ALIASES)
 	add_custom_command(TARGET riceport-app-alias POST_BUILD
 		COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:riceport-app-alias>" "${CMAKE_BINARY_DIR}/app-aliases/${alias}.exe"

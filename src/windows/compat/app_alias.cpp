@@ -1,5 +1,6 @@
 #include <windows.h>
 #include <shellapi.h>
+#include <shlobj.h>
 #include <shlwapi.h>
 
 #include <algorithm>
@@ -175,6 +176,52 @@ bool passThrough(const std::wstring& program, int argc, wchar_t** argv) {
 	return open(program, parameters);
 }
 
+std::wstring comparable(const std::wstring& name) {
+	std::wstring result;
+	for (auto ch: name) {
+		if (ch == L' ' || ch == L'-' || ch == L'_' || ch == L'.') continue;
+		result += static_cast<wchar_t>(towlower(ch));
+	}
+	return result;
+}
+
+std::wstring startMenuApp(const std::wstring& name) {
+	const auto wanted = comparable(name);
+	if (wanted.empty()) return {};
+	const auto initialized = SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED));
+	std::wstring found;
+	IShellItem* folder = nullptr;
+	if (SUCCEEDED(SHCreateItemFromParsingName(L"shell:AppsFolder", nullptr, IID_PPV_ARGS(&folder)))) {
+		IEnumShellItems* items = nullptr;
+		if (SUCCEEDED(folder->BindToHandler(nullptr, BHID_EnumItems, IID_PPV_ARGS(&items)))) {
+			IShellItem* item = nullptr;
+			while (found.empty() && items->Next(1, &item, nullptr) == S_OK) {
+				PWSTR display = nullptr;
+				if (SUCCEEDED(item->GetDisplayName(SIGDN_NORMALDISPLAY, &display))) {
+					if (comparable(display) == wanted) {
+						PWSTR parsing = nullptr;
+						if (SUCCEEDED(item->GetDisplayName(SIGDN_PARENTRELATIVEPARSING, &parsing))) {
+							found = parsing;
+							CoTaskMemFree(parsing);
+						}
+					}
+					CoTaskMemFree(display);
+				}
+				item->Release();
+			}
+			items->Release();
+		}
+		folder->Release();
+	}
+	if (initialized) CoUninitialize();
+	return found;
+}
+
+bool startApp(const std::wstring& name) {
+	const auto app = startMenuApp(name);
+	return !app.empty() && open(L"shell:AppsFolder\\" + app);
+}
+
 bool files(const std::vector<std::wstring>& targets) {
 	if (targets.empty()) return open(L"explorer.exe");
 	return open(L"explorer.exe", quoted(windowsPath(targets.back())));
@@ -217,6 +264,7 @@ int wmain(int argc, wchar_t** argv) {
 	case Role::Browser: launched = browser(targets); break;
 	case Role::TextEditor: launched = textEditor(targets); break;
 	case Role::Unknown:
+		if (startApp(name)) return 0;
 		std::fputs("riceport: this program has no Windows counterpart\n", stderr);
 		return 127;
 	}

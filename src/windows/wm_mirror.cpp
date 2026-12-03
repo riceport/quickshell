@@ -401,6 +401,12 @@ void WmMirror::apply(const QCborMap& message) {
 		    message.value(QStringLiteral("app")).toString(),
 		    message.value(QStringLiteral("exe")).toString()
 		);
+	} else if (type == QStringLiteral("windowClass")) {
+		ShellBridge::instance()->noteWindowClass(
+		    message.value(QStringLiteral("class")).toString(),
+		    message.value(QStringLiteral("app")).toString(),
+		    message.value(QStringLiteral("exe")).toString()
+		);
 	} else if (type == QStringLiteral("global")) {
 		const auto name = message.value(QStringLiteral("name")).toString();
 		if (message.contains(QStringLiteral("pressed"))) {

@@ -19,6 +19,7 @@ public:
 	QStringList watchPaths() override;
 	void execute(const QVector<QString>& command, const QString& workingDirectory) override;
 	QString aliasFor(const QString& name) override;
+	DesktopEntry* runningEntryFor(const QString& name) override;
 	void watchChanges(std::function<void()> changed) override;
 
 	static void install();
@@ -30,8 +31,10 @@ public:
 
 	static void noteWindowExe(const QString& appId, const QString& exePath);
 	static QString exeForAppId(const QString& appId);
+	static void noteWindowClass(const QString& linuxClass, const QString& appId, const QString& exePath);
 
 private:
+	QHash<QString, DesktopEntry*> runningEntries;
 	static QMutex sRegistryMutex;
 	static QHash<QString, QString> sRegistry;
 	static QHash<QString, QString> sTargets;
@@ -39,6 +42,7 @@ private:
 	static QHash<QString, QString> sExeNames;
 	static QMutex sWindowExeMutex;
 	static QHash<QString, QString> sWindowExes;
+	static QHash<QString, QString> sWindowApps; // NOLINT
 };
 
 } // namespace qs::windows

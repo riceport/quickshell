@@ -96,6 +96,10 @@ public:
 		WindowsDesktopEntryBackend::noteWindowExe(appId, exePath);
 	}
 
+	void noteWindowClass(const QString& linuxClass, const QString& appId, const QString& exePath) override {
+		WindowsDesktopEntryBackend::noteWindowClass(linuxClass, appId, exePath);
+	}
+
 	bool isShellWindow(HWND hwnd) override { return isOwnProcessWindow(hwnd); }
 
 	void triggerGlobal(const QString& name) override {

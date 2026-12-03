@@ -47,6 +47,8 @@ struct ParsedDesktopEntryData {
 	QVector<DesktopActionData> actions;
 };
 
+class DesktopEntry;
+
 class DesktopEntryBackend {
 public:
 	virtual ~DesktopEntryBackend() = default;
@@ -58,6 +60,7 @@ public:
 	virtual void execute(const QVector<QString>& command, const QString& workingDirectory) = 0;
 
 	virtual QString aliasFor(const QString& /*name*/) { return QString(); }
+	virtual DesktopEntry* runningEntryFor(const QString&) { return nullptr; }
 
 	virtual void watchChanges(std::function<void()> /*changed*/) {}
 };

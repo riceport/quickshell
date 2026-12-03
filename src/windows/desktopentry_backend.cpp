@@ -69,6 +69,32 @@ QString linkTarget(const ComPtr<IShellItem>& item) {
 	return takeComString(raw);
 }
 
+QString appCategory(const QString& id, const QString& executable) {
+	const auto token = id.toLower();
+	const auto path = QDir::fromNativeSeparators(executable).toLower();
+	if (token.startsWith(QStringLiteral("openai.codex_"))
+	    || path.contains(QStringLiteral("/windowsapps/openai.codex_")))
+		return QStringLiteral("Development");
+	if (token.startsWith(QStringLiteral("microsoft.windowsterminal")))
+		return QStringLiteral("TerminalEmulator");
+	if (token.startsWith(QStringLiteral("helium."))) return QStringLiteral("WebBrowser");
+
+	static const QHash<QString, QString> categories = {
+	    {QStringLiteral("brave"), QStringLiteral("WebBrowser")},
+	    {QStringLiteral("chrome"), QStringLiteral("WebBrowser")},
+	    {QStringLiteral("firefox"), QStringLiteral("WebBrowser")},
+	    {QStringLiteral("helium"), QStringLiteral("WebBrowser")},
+	    {QStringLiteral("msedge"), QStringLiteral("WebBrowser")},
+	    {QStringLiteral("zen"), QStringLiteral("WebBrowser")},
+	    {QStringLiteral("code"), QStringLiteral("Development")},
+	    {QStringLiteral("discord"), QStringLiteral("Network")},
+	    {QStringLiteral("explorer"), QStringLiteral("FileManager")},
+	    {QStringLiteral("spotify"), QStringLiteral("Music")},
+	    {QStringLiteral("windowsterminal"), QStringLiteral("TerminalEmulator")},
+	};
+	return categories.value(exeNameOf(executable), categories.value(token));
+}
+
 } // namespace
 
 QMutex WindowsDesktopEntryBackend::sRegistryMutex;
@@ -78,6 +104,7 @@ QHash<QString, QString> WindowsDesktopEntryBackend::sLinkTargets; // NOLINT
 QHash<QString, QString> WindowsDesktopEntryBackend::sExeNames;    // NOLINT
 QMutex WindowsDesktopEntryBackend::sWindowExeMutex;
 QHash<QString, QString> WindowsDesktopEntryBackend::sWindowExes; // NOLINT
+QHash<QString, QString> WindowsDesktopEntryBackend::sWindowApps; // NOLINT
 
 void WindowsDesktopEntryBackend::noteWindowExe(const QString& appId, const QString& exePath) {
 	if (appId.isEmpty() || exePath.isEmpty()) return;
@@ -85,10 +112,39 @@ void WindowsDesktopEntryBackend::noteWindowExe(const QString& appId, const QStri
 	WindowsDesktopEntryBackend::sWindowExes.insert(appId.toLower(), exePath);
 }
 
+void WindowsDesktopEntryBackend::noteWindowClass(const QString& linuxClass, const QString& appId, const QString& exePath) {
+	if (linuxClass.isEmpty()) return;
+	QMutexLocker locker(&WindowsDesktopEntryBackend::sWindowExeMutex);
+	if (!exePath.isEmpty()) WindowsDesktopEntryBackend::sWindowExes.insert(linuxClass.toLower(), exePath);
+	if (!appId.isEmpty()) WindowsDesktopEntryBackend::sWindowApps.insert(linuxClass.toLower(), appId);
+}
+
 QString WindowsDesktopEntryBackend::exeForAppId(const QString& appId) {
 	if (appId.isEmpty()) return QString();
 	QMutexLocker locker(&WindowsDesktopEntryBackend::sWindowExeMutex);
 	return WindowsDesktopEntryBackend::sWindowExes.value(appId.toLower());
+}
+
+DesktopEntry* WindowsDesktopEntryBackend::runningEntryFor(const QString& name) {
+	const auto exe = WindowsDesktopEntryBackend::exeForAppId(name);
+	if (exe.isEmpty()) return nullptr;
+	const auto category = appCategory(name, exe);
+	if (category.isEmpty()) return nullptr;
+
+	const auto key = normalizedExe(exe);
+	if (auto* entry = this->runningEntries.value(key)) return entry;
+
+	ParsedDesktopEntryData data;
+	data.id = name;
+	data.name = QFileInfo(exe).completeBaseName();
+	data.startupClass = name;
+	data.noDisplay = true;
+	data.icon = exe;
+	data.categories = {category};
+	auto* entry = new DesktopEntry(data.id, DesktopEntryManager::instance());
+	entry->updateState(data);
+	this->runningEntries.insert(key, entry);
+	return entry;
 }
 
 QString WindowsDesktopEntryBackend::aliasFor(const QString& name) {
@@ -98,12 +154,24 @@ QString WindowsDesktopEntryBackend::aliasFor(const QString& name) {
 
 	auto key = name.toLower();
 	auto exe = WindowsDesktopEntryBackend::exeForAppId(key);
+	QString windowApp;
+	{
+		QMutexLocker windowLocker(&WindowsDesktopEntryBackend::sWindowExeMutex);
+		windowApp = WindowsDesktopEntryBackend::sWindowApps.value(key);
+	}
 
 	QMutexLocker locker(&WindowsDesktopEntryBackend::sRegistryMutex);
 
 	if (!exe.isEmpty()) {
 		auto id = WindowsDesktopEntryBackend::sTargets.value(normalizedExe(exe));
 		if (!id.isEmpty()) return id;
+	}
+
+	if (!windowApp.isEmpty()) {
+		if (WindowsDesktopEntryBackend::sRegistry.contains(windowApp)) return windowApp;
+		for (auto it = WindowsDesktopEntryBackend::sRegistry.constBegin(); it != WindowsDesktopEntryBackend::sRegistry.constEnd(); ++it) {
+			if (it.value().compare(windowApp, Qt::CaseInsensitive) == 0) return it.key();
+		}
 	}
 
 	auto id = WindowsDesktopEntryBackend::sExeNames.value(key);
@@ -303,14 +371,15 @@ QList<ParsedDesktopEntryData> WindowsDesktopEntryBackend::scan() {
 		data.execString = token;
 		data.command = {token};
 		data.workingDirectory = workingDirectory;
-		data.categories = {packaged ? QStringLiteral("PackagedApp") : QStringLiteral("Application")
-		};
+		data.categories = {packaged ? QStringLiteral("PackagedApp") : QStringLiteral("Application")};
 		data.keywords = keywords;
 
+		auto target = linkTarget(current);
+		auto category = appCategory(token, target.isEmpty() ? fsPath : target);
+		if (!category.isEmpty()) data.categories.append(category);
 		registry.insert(id, token);
 		results.append(std::move(data));
 
-		auto target = linkTarget(current);
 		if (!target.isEmpty()) linkTargets.insert(id, target);
 		if (!exeNameOf(target).isEmpty() && !targets.contains(normalizedExe(target))) {
 			targets.insert(normalizedExe(target), id);

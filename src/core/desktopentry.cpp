@@ -497,6 +497,7 @@ DesktopEntry* DesktopEntryManager::heuristicLookup(const QString& name) {
 		});
 
 		if (iter != list.end()) return *iter;
+		return DesktopEntryManager::sBackend->runningEntryFor(name);
 	}
 
 	return nullptr;

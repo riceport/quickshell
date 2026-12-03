@@ -24,6 +24,7 @@
 #include "../../../core/logcat.hpp"
 #include "../../../core/model.hpp"
 #include "../../../core/qmlscreen.hpp"
+#include "../../desktopentry_backend.hpp"
 #include "../../toplevel/wlr_toplevel.hpp"
 #include "hyprland_toplevel.hpp"
 #include "monitor.hpp"
@@ -747,6 +748,11 @@ void HyprlandIpc::refreshToplevels() {
 
 			auto toplevelsIter =
 			    std::ranges::find_if(mList, [&](HyprlandToplevel* m) { return m->address() == address; });
+
+			qs::windows::WindowsDesktopEntryBackend::noteWindowExe(
+			    object.value(QStringLiteral("class")).toString(),
+			    object.value(QStringLiteral("exe")).toString()
+			);
 
 			auto* toplevel = toplevelsIter == mList.end() ? nullptr : *toplevelsIter;
 			auto exists = toplevel != nullptr;

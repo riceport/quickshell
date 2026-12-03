@@ -64,7 +64,7 @@ private:
 	    DWORD time
 	);
 
-	bool mEnabled = false;
+	bool mEnabled = true;
 	bool lookedUp = false;
 	HWND mParent = nullptr;
 	HWND mInsertAfter = nullptr;

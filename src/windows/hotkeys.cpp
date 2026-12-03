@@ -417,6 +417,13 @@ bool HotkeyManager::loadLua() {
 	this->parsed = true;
 	this->mConfigPath = mirror->hyprlandConfigPath();
 	this->loadedData.clear();
+	if (mirror->hyprlandBindsOwnedByWm()) {
+		KeyboardHook::stop();
+		this->hookRunning = false;
+		qCInfo(logHotkeys) << "riceport-wm listens for the" << this->binds.size() << "binds from" << this->mConfigPath;
+		emit this->bindsChanged();
+		return true;
+	}
 	this->registerAll();
 	qCInfo(logHotkeys) << "Loaded" << this->binds.size() << "binds from" << this->mConfigPath << "(" << skipped
 	                   << "need keys Windows cannot bind )";
@@ -863,6 +870,12 @@ void HotkeyManager::triggerGlobal(const QString& name) {
 
 	this->emitGlobal(appid, shortcut, true);
 	this->emitGlobal(appid, shortcut, false);
+}
+
+void HotkeyManager::triggerGlobal(const QString& name, bool pressed) {
+	auto bind = Bind();
+	parseGlobalName(QJsonObject {{"name", name.trimmed()}}, bind);
+	this->emitGlobal(bind.appid, bind.name, pressed);
 }
 
 LRESULT CALLBACK HotkeyManager::messageWindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {

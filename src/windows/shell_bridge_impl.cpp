@@ -102,6 +102,10 @@ public:
 		hotkeys::HotkeyManager::instance()->triggerGlobal(name);
 	}
 
+	void globalKey(const QString& name, bool pressed) override {
+		hotkeys::HotkeyManager::instance()->triggerGlobal(name, pressed);
+	}
+
 	void exec(const QString& commandLine) override {
 		runLauncher([commandLine]() { launchCommandLine(commandLine); });
 	}

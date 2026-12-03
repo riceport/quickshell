@@ -78,6 +78,7 @@ public:
 	void unregisterShortcut(QObject* shortcut);
 
 	void triggerGlobal(const QString& name);
+	void triggerGlobal(const QString& name, bool pressed);
 
 	[[nodiscard]] QString configPath() const { return this->mConfigPath; }
 	[[nodiscard]] QVariantList bindsInfo() const;

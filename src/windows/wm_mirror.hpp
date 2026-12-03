@@ -137,6 +137,7 @@ public:
 	[[nodiscard]] bool hyprlandConfigRequested() const { return this->mHyprConfigRequested; }
 	[[nodiscard]] bool hyprlandBindsKnown() const { return this->mBindsKnown; }
 	[[nodiscard]] bool hyprlandConfigLoaded() const { return this->mHyprConfigLoaded; }
+	[[nodiscard]] bool hyprlandBindsOwnedByWm() const { return this->mBindsOwnedByWm; }
 	[[nodiscard]] const QString& hyprlandConfigPath() const { return this->mHyprConfigPath; }
 	[[nodiscard]] const QList<QCborMap>& hyprlandBinds() const { return this->mBinds; }
 	void invokeLua(int function);
@@ -204,6 +205,7 @@ private:
 	bool mHyprConfigRequested = false;
 	bool mBindsKnown = false;
 	bool mHyprConfigLoaded = false;
+	bool mBindsOwnedByWm = false;
 	QString mHyprConfigPath;
 	QList<QCborMap> mBinds;
 	bool mSpecialShown = false;

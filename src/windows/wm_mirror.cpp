@@ -393,6 +393,7 @@ void WmMirror::apply(const QCborMap& message) {
 		this->mBinds = list;
 		this->mBindsKnown = true;
 		this->mHyprConfigLoaded = message.value(QStringLiteral("loaded")).toBool();
+		this->mBindsOwnedByWm = message.value(QStringLiteral("owner")).toString() == QStringLiteral("wm");
 		this->mHyprConfigPath = message.value(QStringLiteral("path")).toString();
 		emit this->hyprlandBindsChanged();
 	} else if (type == QStringLiteral("windowExe")) {
@@ -401,7 +402,12 @@ void WmMirror::apply(const QCborMap& message) {
 		    message.value(QStringLiteral("exe")).toString()
 		);
 	} else if (type == QStringLiteral("global")) {
-		ShellBridge::instance()->triggerGlobal(message.value(QStringLiteral("name")).toString());
+		const auto name = message.value(QStringLiteral("name")).toString();
+		if (message.contains(QStringLiteral("pressed"))) {
+			ShellBridge::instance()->globalKey(name, message.value(QStringLiteral("pressed")).toBool());
+		} else {
+			ShellBridge::instance()->triggerGlobal(name);
+		}
 	} else if (type == QStringLiteral("exec")) {
 		ShellBridge::instance()->exec(message.value(QStringLiteral("line")).toString());
 	} else if (type == QStringLiteral("screenZoom")) {

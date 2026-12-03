@@ -7,12 +7,9 @@ Scope {
 
 	property bool locked: false
 	readonly property bool secure: false
-	property Component surface: null
-	property bool preview: false
+	default property Component surface: null
 
-	signal unlock()
-
-	Variants {
+	property Variants windows: Variants {
 		model: root.locked ? Quickshell.screens : []
 
 		delegate: PanelWindow {
@@ -24,7 +21,7 @@ Scope {
 			color: Qt.rgba(0, 0, 0, 1 / 255)
 			exclusionMode: ExclusionMode.Ignore
 			WlrLayershell.layer: WlrLayer.Overlay
-			WlrLayershell.keyboardFocus: root.preview ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.Exclusive
+			WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
 			WlrLayershell.namespace: "quickshell:lockscreen"
 
 			anchors {

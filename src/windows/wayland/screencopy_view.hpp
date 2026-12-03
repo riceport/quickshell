@@ -74,6 +74,9 @@ private:
 	void createContext();
 	void destroyContext(bool update = true);
 	void syncSession();
+	[[nodiscard]] QQuickWindow* captureOverlay() const;
+	bool excludeCaptureHost(QQuickWindow* window);
+	void restoreCaptureHost();
 	void updateImplicitSize();
 	void watchWindow(QQuickWindow* window);
 
@@ -93,6 +96,9 @@ private:
 	bool mHasFrame = false;
 	qs::windows::capture::CaptureHandle* mHandle = nullptr;
 	QQuickWindow* watchedWindow = nullptr;
+	HWND excludedHost = nullptr;
+	QMetaObject::Connection hostFrameConnection;
+	bool hostFrameReady = false;
 };
 
 } // namespace qs::wayland::screencopy

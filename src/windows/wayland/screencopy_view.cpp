@@ -1,10 +1,13 @@
 #include "screencopy_view.hpp"
 
 #include <memory>
+#include <utility>
 
 #include <qt_windows.h>
 
 #include <d3d11.h>
+#include <dwmapi.h>
+#include <qhash.h>
 
 #include <qlogging.h>
 #include <qloggingcategory.h>
@@ -22,6 +25,7 @@
 
 #include "../../core/qmlscreen.hpp"
 #include "../capture.hpp"
+#include "../panel_window.hpp"
 #include "util.hpp"
 #include "toplevel.hpp"
 
@@ -33,6 +37,13 @@ namespace {
 Q_LOGGING_CATEGORY(logScreencopy, "quickshell.windows.screencopy", QtWarningMsg);
 
 constexpr int LIVE_FPS = 30;
+
+struct CaptureHost {
+	DWORD affinity = WDA_NONE;
+	int captures = 0;
+};
+
+QHash<HWND, CaptureHost> captureHosts;
 
 class CaptureNode: public QSGSimpleTextureNode {
 public:
@@ -144,7 +155,10 @@ ScreencopyView::ScreencopyView(QQuickItem* parent): QQuickItem(parent) {
 	});
 }
 
-ScreencopyView::~ScreencopyView() { delete this->mHandle; }
+ScreencopyView::~ScreencopyView() {
+	delete this->mHandle;
+	this->restoreCaptureHost();
+}
 
 void ScreencopyView::setCaptureSource(QObject* captureSource) {
 	if (captureSource == this->mCaptureSource) return;
@@ -252,6 +266,7 @@ void ScreencopyView::destroyContext(bool update) {
 		this->mHandle->deleteLater();
 		this->mHandle = nullptr;
 	}
+	this->restoreCaptureHost();
 
 	this->wantFrame = false;
 	this->mHasFrame = false;
@@ -276,13 +291,91 @@ void ScreencopyView::syncSession() {
 
 	auto minimized = this->toplevel != nullptr && this->toplevel->minimized();
 	auto* window = this->window();
-	auto shown = this->isVisible() && window != nullptr && window->isVisible();
-	auto active = this->completed && shown && !minimized && (this->mLive || this->wantFrame);
+	auto shown = window != nullptr && window->isVisible();
+	auto active = this->completed && shown && !minimized
+	    && (this->mLive ? this->isVisible() : this->wantFrame);
 
-	if (active) this->mHandle->start();
-	else this->mHandle->stop();
+	if (active) {
+		if (auto* overlay = this->captureOverlay(); overlay && !this->mHandle->running()) {
+			if (!this->hostFrameReady) {
+				if (!this->hostFrameConnection) {
+					this->hostFrameConnection = QObject::connect(
+					    overlay, &QQuickWindow::frameSwapped, this,
+					    [this] {
+						    this->hostFrameConnection = {};
+						    this->hostFrameReady = true;
+						    this->syncSession();
+					    },
+					    Qt::ConnectionType(Qt::QueuedConnection | Qt::SingleShotConnection)
+					);
+					overlay->update();
+				}
+				return;
+			}
+			if (!this->excludeCaptureHost(overlay)) {
+				this->onCaptureStopped(true);
+				return;
+			}
+		}
+		this->mHandle->start();
+	} else {
+		this->mHandle->stop();
+		this->restoreCaptureHost();
+	}
 
 	this->bHasContent = this->mHasFrame && !minimized;
+}
+
+QQuickWindow* ScreencopyView::captureOverlay() const {
+	auto* source = qobject_cast<QuickshellScreenInfo*>(this->mCaptureSource);
+	auto* window = qobject_cast<qs::windows::WinProxiedWindow*>(this->window());
+	if (!source || !window || window->screen() != source->screen) return nullptr;
+	auto* panel = qobject_cast<qs::windows::WinPanelWindow*>(window->proxy());
+	if (!panel || panel->isEmbedded() || panel->layer() != qs::windows::PanelLayer::Overlay) return nullptr;
+	const auto anchors = panel->anchors();
+	return anchors.horizontalConstraint() && anchors.verticalConstraint() ? window : nullptr;
+}
+
+bool ScreencopyView::excludeCaptureHost(QQuickWindow* window) {
+	if (this->excludedHost) return true;
+	const auto hwnd = qs::windows::hwndOf(window);
+	if (!hwnd) return false;
+
+	auto existing = captureHosts.find(hwnd);
+	if (existing != captureHosts.end()) {
+		++existing->captures;
+		this->excludedHost = hwnd;
+		return true;
+	}
+	DWORD affinity = WDA_NONE;
+	if (!GetWindowDisplayAffinity(hwnd, &affinity)) {
+		qCWarning(logScreencopy) << "Cannot query the capture overlay:" << GetLastError();
+		return false;
+	}
+	if (affinity != WDA_EXCLUDEFROMCAPTURE) {
+		if (!SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)) {
+			qCWarning(logScreencopy) << "Cannot exclude the capture overlay:" << GetLastError();
+			return false;
+		}
+		DwmFlush();
+	}
+	captureHosts.insert(hwnd, {affinity, 1});
+	this->excludedHost = hwnd;
+	return true;
+}
+
+void ScreencopyView::restoreCaptureHost() {
+	QObject::disconnect(this->hostFrameConnection);
+	this->hostFrameConnection = {};
+	this->hostFrameReady = false;
+	if (!this->excludedHost) return;
+	const auto hwnd = std::exchange(this->excludedHost, nullptr);
+	auto host = captureHosts.find(hwnd);
+	if (host == captureHosts.end() || --host->captures != 0) return;
+	if (host->affinity != WDA_EXCLUDEFROMCAPTURE && IsWindow(hwnd)) {
+		SetWindowDisplayAffinity(hwnd, host->affinity);
+	}
+	captureHosts.erase(host);
 }
 
 void ScreencopyView::onFrameReady() {
@@ -313,6 +406,7 @@ void ScreencopyView::componentComplete() {
 
 void ScreencopyView::watchWindow(QQuickWindow* window) {
 	if (window == this->watchedWindow) return;
+	this->restoreCaptureHost();
 
 	if (this->watchedWindow) {
 		QObject::disconnect(this->watchedWindow, nullptr, this, nullptr);

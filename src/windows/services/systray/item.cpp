@@ -1,5 +1,7 @@
 #include "item.hpp"
 
+#include <algorithm>
+
 #include <qt_windows.h>
 #include <shellapi.h>
 
@@ -7,6 +9,7 @@
 #include <qlogging.h>
 #include <qloggingcategory.h>
 #include <qnamespace.h>
+#include <qpainter.h>
 #include <qobject.h>
 #include <qpixmap.h>
 #include <qsize.h>
@@ -37,7 +40,15 @@ QPixmap TrayIconImage::requestPixmap(const QString& /*id*/, QSize* size, const Q
 	if (!pixmap.isNull() && requestedSize.width() > 0 && requestedSize.height() > 0
 	    && pixmap.size() != requestedSize)
 	{
-		pixmap = pixmap.scaled(requestedSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+		const auto native = GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForSystem());
+		const auto side = std::min({requestedSize.width(), requestedSize.height(), native});
+		auto icon = pixmap.size() == QSize(side, side)
+		              ? pixmap
+		              : pixmap.scaled(side, side, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+		pixmap = QPixmap(requestedSize);
+		pixmap.fill(Qt::transparent);
+		QPainter painter(&pixmap);
+		painter.drawPixmap((requestedSize.width() - icon.width()) / 2, (requestedSize.height() - icon.height()) / 2, icon);
 	}
 
 	if (size != nullptr) *size = pixmap.size();

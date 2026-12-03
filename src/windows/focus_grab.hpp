@@ -40,6 +40,7 @@ public:
 
 	[[nodiscard]] bool containsWindow(HWND hwnd, std::optional<QPoint> clickPosition = {}) const;
 	[[nodiscard]] DWORD activatedAt() const { return this->mActivatedAt; }
+	[[nodiscard]] const QList<HWND>& windowHandles() const { return this->knownWindows; }
 	void clear();
 
 signals:
@@ -64,5 +65,7 @@ private:
 	QObjectList windowObjects;
 	QList<HWND> knownWindows;
 };
+
+[[nodiscard]] bool focusGrabSwallowsPress(POINT point);
 
 } // namespace qs::windows

@@ -17,6 +17,7 @@
 #include <windowsx.h>
 
 #include "desktop_drop.hpp"
+#include "focus_grab.hpp"
 #include "wm_mirror.hpp"
 #include "util.hpp"
 
@@ -524,6 +525,22 @@ void InputMaskTracker::hookThreadMain(quint32 generation) {
 	UnhookWindowsHookEx(hook);
 }
 
+namespace {
+
+std::atomic<WPARAM> swallowedRelease {0}; // NOLINT
+
+WPARAM releaseOf(WPARAM press) {
+	switch (press) {
+	case WM_LBUTTONDOWN: return WM_LBUTTONUP;
+	case WM_RBUTTONDOWN: return WM_RBUTTONUP;
+	case WM_MBUTTONDOWN: return WM_MBUTTONUP;
+	case WM_XBUTTONDOWN: return WM_XBUTTONUP;
+	default: return 0;
+	}
+}
+
+}
+
 LRESULT CALLBACK InputMaskTracker::mouseHookProc(int code, WPARAM wParam, LPARAM lParam) {
 	if (code == HC_ACTION) {
 		auto* info = reinterpret_cast<MSLLHOOKSTRUCT*>(lParam); // NOLINT(performance-no-int-to-ptr)
@@ -550,6 +567,15 @@ LRESULT CALLBACK InputMaskTracker::mouseHookProc(int code, WPARAM wParam, LPARAM
 				    MAKELPARAM(static_cast<WORD>(info->pt.x), static_cast<WORD>(info->pt.y))
 				);
 			}
+			if ((info->flags & LLMHF_INJECTED) == 0 && focusGrabSwallowsPress(info->pt)) {
+				swallowedRelease.store(releaseOf(wParam));
+				return 1;
+			}
+		}
+
+		if (wParam != 0 && wParam == swallowedRelease.load()) {
+			swallowedRelease.store(0);
+			return 1;
 		}
 	}
 

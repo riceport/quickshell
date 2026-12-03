@@ -1,7 +1,11 @@
 #include "focus_grab.hpp"
+#include <algorithm>
+#include <mutex>
 #include <utility>
+#include <vector>
 
 #include <qt_windows.h>
+#include <dwmapi.h>
 
 #include <qlist.h>
 #include <qlogging.h>
@@ -28,6 +32,42 @@ bool notBefore(DWORD time, DWORD reference) { return static_cast<LONG>(time - re
 
 constexpr DWORD FOREGROUND_GRACE_MS = 500;
 
+std::mutex gGrabMutex; // NOLINT
+std::vector<HWND> gGrabWindows; // NOLINT
+
+void publishGrabWindows(const QList<QPointer<FocusGrab>>& grabs) {
+	std::vector<HWND> windows;
+	for (const auto& grab: grabs) {
+		if (grab.isNull() || !grab->isActive()) continue;
+		for (auto* hwnd: grab->windowHandles()) windows.push_back(hwnd);
+	}
+	const std::lock_guard lock(gGrabMutex);
+	gGrabWindows = std::move(windows);
+}
+
+bool ownWindow(HWND hwnd) {
+	DWORD process = 0;
+	GetWindowThreadProcessId(hwnd, &process);
+	return process == GetCurrentProcessId();
+}
+
+bool cloaked(HWND hwnd) {
+	DWORD value = 0;
+	return SUCCEEDED(DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &value, sizeof(value))) && value != 0;
+}
+
+HWND topWindowAt(POINT point) {
+	for (auto* hwnd = GetTopWindow(nullptr); hwnd != nullptr; hwnd = GetWindow(hwnd, GW_HWNDNEXT)) {
+		if (!IsWindowVisible(hwnd) || IsIconic(hwnd)) continue;
+		if ((GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TRANSPARENT) != 0) continue;
+		RECT rect {};
+		if (!GetWindowRect(hwnd, &rect) || !PtInRect(&rect, point)) continue;
+		if (cloaked(hwnd)) continue;
+		return hwnd;
+	}
+	return nullptr;
+}
+
 class FocusGrabTracker: public QObject {
 public:
 	static FocusGrabTracker* instance() {
@@ -40,7 +80,10 @@ public:
 		if (this->grabs.contains(grab)) return;
 		this->grabs.append(grab);
 		if (this->grabs.size() == 1) this->startWatching();
+		this->publish();
 	}
+
+	void publish() const { publishGrabWindows(this->grabs); }
 
 	void remove(FocusGrab* grab) {
 		auto removed = this->grabs.removeIf([grab](const QPointer<FocusGrab>& entry) {
@@ -48,6 +91,7 @@ public:
 		});
 
 		if (removed != 0 && this->grabs.isEmpty()) this->stopWatching();
+		this->publish();
 	}
 
 private:
@@ -221,6 +265,7 @@ void FocusGrab::onWindowsChanged() {
 	}
 
 	this->knownWindows = current;
+	FocusGrabTracker::instance()->publish();
 	if (added) this->refocus();
 }
 
@@ -279,6 +324,27 @@ void FocusGrab::refocus() {
 
 		return;
 	}
+}
+
+bool focusGrabSwallowsPress(POINT point) {
+	std::vector<HWND> windows;
+	{
+		const std::lock_guard lock(gGrabMutex);
+		if (gGrabWindows.empty()) return false;
+		windows = gGrabWindows;
+	}
+
+	auto* root = topWindowAt(point);
+	if (root == nullptr || !ownWindow(root)) return false;
+
+	wchar_t name[64] {};
+	GetClassNameW(root, name, 64);
+	if (wcscmp(name, L"QuickshellScreenCorner") == 0) return false;
+
+	for (auto* current = root; current != nullptr; current = GetWindow(current, GW_OWNER)) {
+		if (std::ranges::find(windows, current) != windows.end()) return false;
+	}
+	return true;
 }
 
 } // namespace qs::windows

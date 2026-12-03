@@ -25,6 +25,8 @@ QProcessEnvironment linuxEnvironment(const QProcessEnvironment& base) { return r
 
 QString linuxEnvironmentValue(const QString& name) { return runtime::environmentValue(name); }
 
+void preferNativeBackends(QProcessEnvironment& env) { runtime::preferNativeBackends(env); }
+
 void resolveLinuxCommand(QString& program, QStringList& arguments, const QProcessEnvironment& env) {
 	runtime::resolveCommand(program, arguments, env);
 }

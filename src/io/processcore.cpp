@@ -40,6 +40,9 @@ void setupProcessEnvironment(
 		}
 	}
 
+#ifdef _WIN32
+	qs::preferNativeBackends(env);
+#endif
 	process->setProcessEnvironment(env);
 }
 

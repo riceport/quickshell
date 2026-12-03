@@ -1,6 +1,7 @@
 qt_add_library(quickshell-windows-wayland STATIC
 	wlr_layershell.cpp
 	idle_inhibitor.cpp
+	idle_monitor.cpp
 	toplevel.cpp
 	screencopy_view.cpp
 	window_thumbnail.cpp

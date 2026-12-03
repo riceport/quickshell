@@ -23,6 +23,7 @@
 #include "iconimageprovider.hpp"
 #include "imageprovider.hpp"
 #include "incubator.hpp"
+#include "localpath.hpp"
 #include "logcat.hpp"
 #include "plugin.hpp"
 #include "qmlcache.hpp"
@@ -49,6 +50,13 @@ EngineGeneration::EngineGeneration(const QDir& rootPath, QmlScanner scanner)
 
 	this->engine->addUrlInterceptor(&this->urlInterceptor);
 	this->engine->addImportPath("qs:@/");
+#ifdef _WIN32
+	if (const auto system = qs::localPath(QStringLiteral("/usr/lib/qt6/qml")); QFileInfo(system).isDir()) {
+		auto paths = this->engine->importPathList();
+		paths.append(system);
+		this->engine->setImportPathList(paths);
+	}
+#endif
 
 	qs::qmlcache::activate(this->rootPath, this->scanner.fileHashes, this->scanner.fileIntercepts);
 

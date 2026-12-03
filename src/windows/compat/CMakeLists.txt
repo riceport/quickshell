@@ -10,6 +10,25 @@ target_compile_features(xdg-open PRIVATE cxx_std_20)
 target_compile_definitions(xdg-open PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_link_libraries(xdg-open PRIVATE shell32 shlwapi)
 
+set(RICEPORT_APP_ALIASES
+	foot kitty ghostty alacritty wezterm konsole kgx gnome-terminal gnome-console ptyxis xfce4-terminal lxterminal
+	terminator tilix st urxvt uxterm xterm
+	dolphin nautilus nemo thunar pcmanfm pcmanfm-qt caja
+	google-chrome-stable google-chrome zen-browser firefox firefox-esr brave brave-browser chromium chromium-browser
+	microsoft-edge-stable opera vivaldi vivaldi-stable librewolf floorp waterfox
+	kate kwrite gnome-text-editor gedit mousepad xed pluma featherpad leafpad l3afpad
+)
+add_executable(riceport-app-alias app_alias.cpp)
+set_target_properties(riceport-app-alias PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/app-aliases")
+target_compile_features(riceport-app-alias PRIVATE cxx_std_20)
+target_compile_definitions(riceport-app-alias PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_link_libraries(riceport-app-alias PRIVATE shell32 shlwapi)
+foreach(alias IN LISTS RICEPORT_APP_ALIASES)
+	add_custom_command(TARGET riceport-app-alias POST_BUILD
+		COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:riceport-app-alias>" "${CMAKE_BINARY_DIR}/app-aliases/${alias}.exe"
+	)
+endforeach()
+
 configure_file(matugen "${CMAKE_BINARY_DIR}/matugen" @ONLY NEWLINE_STYLE UNIX)
 
 qt_add_executable(cliphist clipboard_cli.cpp)

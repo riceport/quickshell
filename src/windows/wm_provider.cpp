@@ -15,6 +15,7 @@
 #include "panel_window.hpp"
 #include "system/gamma.hpp"
 #include "wm_link.hpp"
+#include "taskbar.hpp"
 
 namespace qs::windows {
 
@@ -116,6 +117,7 @@ QByteArray answer(const QString& text) {
 void startWmProvider() {
 	WmLink::instance()->setRequestHandler(&answer);
 	WmLink::instance()->start();
+	TaskbarManager::instance()->setSuppressSnapBar(true);
 }
 
 } // namespace qs::windows

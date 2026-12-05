@@ -179,12 +179,20 @@ void WmMirror::remember(const QCborMap& command) {
 		this->standing.remove(key);
 		this->standingOrder.removeOne(key);
 		return;
+	} else if (type == QStringLiteral("reservation")) {
+		key = QStringLiteral("reservation:") + QString::number(command.value(QStringLiteral("h")).toInteger());
+	} else if (type == QStringLiteral("reservationClear")) {
+		key = QStringLiteral("reservation:") + QString::number(command.value(QStringLiteral("h")).toInteger());
+		this->standing.remove(key);
+		this->standingOrder.removeOne(key);
+		return;
 	} else if (type == QStringLiteral("hyprConfig")) {
 		key = type;
 	} else if (type == QStringLiteral("configure")) {
 		key = QStringLiteral("configure:") + command.value(QStringLiteral("k")).toString();
 	} else if (type == QStringLiteral("touchpad") || type == QStringLiteral("workspaceWheel")
 	           || type == QStringLiteral("fullscreenApp") || type == QStringLiteral("superDragSuspended")
+	           || type == QStringLiteral("taskbarHidden")
 	           || type == QStringLiteral("shellMouseHook"))
 	{
 		key = type;
@@ -219,6 +227,27 @@ void WmMirror::workAreaChanged(bool evenWhenTilingOff) {
 
 void WmMirror::setSuperDragSuspended(bool suspended) {
 	this->send({{QStringLiteral("t"), QStringLiteral("superDragSuspended")}, {QStringLiteral("v"), suspended}});
+}
+
+void WmMirror::setTaskbarHidden(bool hidden) {
+	this->send({{QStringLiteral("t"), QStringLiteral("taskbarHidden")}, {QStringLiteral("v"), hidden}});
+}
+
+void WmMirror::setPanelReservation(HWND hwnd, const QRect& monitor, UINT edge, const QRect& reserved) {
+	this->send({
+	    {QStringLiteral("t"), QStringLiteral("reservation")},
+	    {QStringLiteral("h"), static_cast<qint64>(reinterpret_cast<quintptr>(hwnd))},
+	    {QStringLiteral("m"), QCborArray {monitor.x(), monitor.y(), monitor.width(), monitor.height()}},
+	    {QStringLiteral("e"), static_cast<qint64>(edge)},
+	    {QStringLiteral("r"), QCborArray {reserved.x(), reserved.y(), reserved.width(), reserved.height()}},
+	});
+}
+
+void WmMirror::clearPanelReservation(HWND hwnd) {
+	this->send({
+	    {QStringLiteral("t"), QStringLiteral("reservationClear")},
+	    {QStringLiteral("h"), static_cast<qint64>(reinterpret_cast<quintptr>(hwnd))},
+	});
 }
 
 void WmMirror::enableWorkspaceWheel() { this->send({{QStringLiteral("t"), QStringLiteral("workspaceWheel")}}); }

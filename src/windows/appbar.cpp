@@ -210,6 +210,7 @@ QRect WinAppBar::reserve(HWND hwnd, UINT edge, const QRect& monitor, qint32 size
 	this->mSize = size;
 	this->mPositionValid = true;
 	if (setOwnReservation(hwnd, monitor, edge, this->mReserved)) {
+		WmMirror::instance()->setPanelReservation(hwnd, monitor, edge, this->mReserved);
 		QTimer::singleShot(0, QCoreApplication::instance(), []() {
 			WmMirror::instance()->workAreaChanged(true);
 		});
@@ -233,7 +234,10 @@ void WinAppBar::remove() {
 }
 
 void WinAppBar::invalidate() {
-	if (this->mHwnd != nullptr) clearOwnReservation(this->mHwnd);
+	if (this->mHwnd != nullptr) {
+		clearOwnReservation(this->mHwnd);
+		WmMirror::instance()->clearPanelReservation(this->mHwnd);
+	}
 	this->mRegistered = false;
 	this->mHwnd = nullptr;
 	this->mEdge = 0;

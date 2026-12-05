@@ -369,6 +369,7 @@ void TaskbarManager::setAlwaysHidden(bool alwaysHidden) {
 	if (alwaysHidden == this->mAlwaysHidden) return;
 	this->mAlwaysHidden = alwaysHidden;
 	setRiceportWorkArea(alwaysHidden);
+	WmMirror::instance()->setTaskbarHidden(alwaysHidden);
 	this->refreshMode();
 	WinPanelWindow::workAreaPolicyChanged();
 	emit this->alwaysHiddenChanged();
@@ -441,6 +442,7 @@ void TaskbarManager::disable(bool restoreAutoHide) {
 	if (!this->enabled) return;
 	this->enabled = false;
 	setRiceportWorkArea(false);
+	WmMirror::instance()->setTaskbarHidden(false);
 	this->revealed = false;
 	this->checkTimer.stop();
 

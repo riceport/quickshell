@@ -145,6 +145,9 @@ public:
 	void send(const QCborMap& command);
 	void workAreaChanged(bool evenWhenTilingOff);
 	void setSuperDragSuspended(bool suspended);
+	void setTaskbarHidden(bool hidden);
+	void setPanelReservation(HWND hwnd, const QRect& monitor, UINT edge, const QRect& reserved);
+	void clearPanelReservation(HWND hwnd);
 	void enableWorkspaceWheel();
 	void panelAdded(const QCborMap& panel);
 	void panelRemoved(qint64 id);

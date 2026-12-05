@@ -55,6 +55,7 @@
 #include "startup_gate.hpp"
 #include "util.hpp"
 #include "wm_mirror.hpp"
+#include "output_names.hpp"
 
 namespace qs::windows {
 
@@ -916,14 +917,14 @@ void WinPanelWindow::updateLayer() {
 
 QJsonObject WinPanelWindow::ipcLayers() {
 	QHash<QString, QList<QJsonArray>> monitors;
-	for (auto* screen: QGuiApplication::screens()) monitors.insert(screen->name(), QList<QJsonArray>(4));
+	for (auto* screen: QGuiApplication::screens()) monitors.insert(riceport::outputs::name(screen), QList<QJsonArray>(4));
 
 	for (auto* panel: WinPanelStack::instance()->panels()) {
 		auto* window = panel->window;
 		auto* handle = panel->hwnd();
 		if (window == nullptr || handle == nullptr || !window->isVisible() || window->screen() == nullptr) continue;
 
-		auto monitor = monitors.find(window->screen()->name());
+		auto monitor = monitors.find(riceport::outputs::name(window->screen()));
 		if (monitor == monitors.end()) continue;
 		const auto geometry = window->geometry();
 		(*monitor)[static_cast<int>(panel->layer())].append(QJsonObject {

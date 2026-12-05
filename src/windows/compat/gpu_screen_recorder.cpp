@@ -13,6 +13,7 @@
 
 #include "../recorder/recording.hpp"
 #include "util.hpp"
+#include "../runtime/output_names.hpp"
 
 using namespace Qt::StringLiterals;
 
@@ -45,7 +46,7 @@ QRect parseRegion(const QString& text) {
 QRect captureBounds(const QString& target, const QRect& region) {
 	QRect bounds;
 	for (auto* screen: QGuiApplication::screens()) {
-		if (!region.isValid() && screen->name() != target) continue;
+		if (!region.isValid() && riceport::outputs::screenNamed(target) != screen) continue;
 		const auto logicalScreen = screen->geometry();
 		const auto area = logicalScreen.intersected(region);
 		if (region.isValid() && !area.isValid()) continue;

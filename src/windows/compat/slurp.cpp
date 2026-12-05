@@ -10,6 +10,8 @@
 #include <qwidget.h>
 #include <qwindow.h>
 
+#include "../runtime/output_names.hpp"
+
 using namespace Qt::StringLiterals;
 
 namespace {
@@ -106,7 +108,7 @@ QString formatSelection(QStringView format, const QRect& rect) {
 		case u'Y': result += QString::number(relative.y()); break;
 		case u'W': result += QString::number(cropped.width()); break;
 		case u'H': result += QString::number(cropped.height()); break;
-		case u'o': result += screen ? screen->name() : u"<unknown>"_s; break;
+		case u'o': result += screen ? riceport::outputs::name(screen) : u"<unknown>"_s; break;
 		case u'l': break;
 		case u'%': result += u'%'; break;
 		default: result += u'%'; result += format[i]; break;

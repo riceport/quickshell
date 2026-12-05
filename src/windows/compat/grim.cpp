@@ -20,6 +20,7 @@
 
 #include "../capture.hpp"
 #include "util.hpp"
+#include "../runtime/output_names.hpp"
 
 using namespace Qt::StringLiterals;
 
@@ -76,7 +77,7 @@ int run() {
 	QRect bounds;
 	qreal scale = 1;
 	for (auto* screen: QGuiApplication::screens()) {
-		if (parser.isSet(output) && screen->name() != outputName) continue;
+		if (parser.isSet(output) && riceport::outputs::screenNamed(outputName) != screen) continue;
 		const auto area = screen->geometry();
 		if (region.isValid() && !region.intersects(area)) continue;
 		screens.append(screen);

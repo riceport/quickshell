@@ -14,6 +14,7 @@
 
 #include "state_channel.hpp"
 #include "shell_bridge.hpp"
+#include "output_names.hpp"
 
 namespace qs::windows {
 
@@ -32,10 +33,7 @@ QRect rectFrom(const QCborValue& value) {
 
 QScreen* screenNamed(const QString& name) {
 	if (name.isEmpty()) return nullptr;
-	for (auto* screen: QGuiApplication::screens()) {
-		if (screen->name() == name) return screen;
-	}
-	return nullptr;
+	return riceport::outputs::screenNamed(name);
 }
 
 HWND hwndFrom(const QCborValue& value) {

@@ -1,4 +1,7 @@
 #include "qmlscreen.hpp"
+#ifdef _WIN32
+#include "output_names.hpp"
+#endif
 
 #include <qdebug.h>
 #include <qlogging.h>
@@ -39,7 +42,11 @@ QString QuickshellScreenInfo::name() const {
 		return "{ NULL SCREEN }";
 	}
 
+#ifdef _WIN32
+	return riceport::outputs::name(this->screen);
+#else
 	return this->screen->name();
+#endif
 }
 
 QString QuickshellScreenInfo::model() const {

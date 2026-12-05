@@ -134,13 +134,16 @@ private:
 	}
 
 	void onForegroundChanged(HWND hwnd, quint32 time) {
-		if (this->grabs.isEmpty() || hwnd == nullptr || isOwnProcessWindow(hwnd)) return;
+		if (this->grabs.isEmpty() || hwnd == nullptr) return;
+		const auto own = isOwnProcessWindow(hwnd);
+		if (own && GetPropW(hwnd, PANEL_WINDOW_PROP) == nullptr) return;
 
-		qCDebug(logFocusGrab) << "Foreground moved to another process:" << hwnd;
+		qCDebug(logFocusGrab) << "Foreground moved to" << (own ? "another panel:" : "another process:") << hwnd;
 
 		auto grabs = this->grabs;
 		for (const auto& grab: grabs) {
 			if (grab.isNull() || !grab->isActive()) continue;
+			if (own && grab->containsWindow(hwnd, std::nullopt)) continue;
 			if (!notBefore(time, grab->activatedAt() + FOREGROUND_GRACE_MS)) {
 				qCDebug(logFocusGrab) << "Ignoring foreground change during the grab's grace period";
 				continue;

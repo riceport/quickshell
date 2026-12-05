@@ -66,6 +66,7 @@ private:
 	QList<HWND> knownWindows;
 };
 
+inline constexpr auto PANEL_WINDOW_PROP = L"QuickshellPanelWindow";
 [[nodiscard]] bool focusGrabSwallowsPress(POINT point);
 
 } // namespace qs::windows

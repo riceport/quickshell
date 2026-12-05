@@ -56,6 +56,7 @@
 #include "util.hpp"
 #include "wm_mirror.hpp"
 #include "output_names.hpp"
+#include "focus_grab.hpp"
 
 namespace qs::windows {
 
@@ -877,6 +878,7 @@ void WinPanelWindow::updateDimensions() {
 		qCDebug(logPanel) << "Placing" << this << "at" << geometry << "on" << screen->name();
 		this->window->setGeometry(geometry);
 	}
+	if (auto* hwnd = this->hwnd()) SetPropW(hwnd, PANEL_WINDOW_PROP, reinterpret_cast<HANDLE>(1));
 
 	if (this->mEmbedParent != nullptr) {
 		this->placeEmbedded();

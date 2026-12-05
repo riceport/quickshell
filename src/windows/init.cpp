@@ -32,6 +32,7 @@
 #include "runtime.hpp"
 #include "panel_window.hpp"
 #include "shell_bridge_impl.hpp"
+#include "taskbar.hpp"
 #include "util.hpp"
 
 #include <dwmapi.h>
@@ -192,7 +193,10 @@ class WindowsPlugin: public QsEnginePlugin {
 		if (riceport::runtime::isLinuxShell() && qEnvironmentVariableIntValue("RICEPORT_ISOLATED") == 0) {
 			qs::windows::WmMirror::instance()->loadHyprlandConfig();
 		}
-		if (qEnvironmentVariableIntValue("RICEPORT_ISOLATED") == 0) qs::windows::startWmProvider();
+		if (qEnvironmentVariableIntValue("RICEPORT_ISOLATED") == 0) {
+			qs::windows::startWmProvider();
+			qs::windows::TaskbarManager::instance()->setAlwaysHidden(true);
+		}
 		qs::windows::optOutOfProcessPowerThrottling();
 		qs::windows::WinAppBar::removeStale();
 		qs::windows::installAnimationTiming();

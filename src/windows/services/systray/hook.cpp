@@ -46,6 +46,7 @@ constexpr ULONGLONG ALERT_MS = 10000;
 constexpr ULONGLONG PROPS_SYNC_MS = 1000;
 constexpr ULONGLONG IDLE_PROPS_SYNC_MS = 5000;
 constexpr UINT ANNOUNCE_DELAY_MS = 1500;
+constexpr UINT STARTUP_REANNOUNCE_MS = 6000;
 constexpr UINT FORWARD_TIMEOUT_MS = 4000;
 constexpr ULONGLONG READD_GRACE_MS = 30000;
 constexpr ULONGLONG BRIEF_FRONT_MS = 8000;
@@ -317,6 +318,13 @@ void HookWindow::announce() {
 	    },
 	    reinterpret_cast<LPARAM>(&broadcast)
 	);
+	for (HWND window = FindWindowExW(HWND_MESSAGE, nullptr, nullptr, nullptr); window != nullptr;
+	     window = FindWindowExW(HWND_MESSAGE, window, nullptr, nullptr))
+	{
+		if (!isOwnProcessWindow(window) && !ownedBy(window, broadcast.explorer)) {
+			SendNotifyMessageW(window, broadcast.message, 0, 0);
+		}
+	}
 
 	qCDebug(logTrayHook) << "Sent TaskbarCreated";
 }
@@ -696,6 +704,7 @@ void runHook(TrayIconSink sink, std::function<void()> missed) {
 
 	window.probeTitle();
 	window.announce();
+	SetTimer(window.hwnd, ANNOUNCE_TIMER, STARTUP_REANNOUNCE_MS, nullptr);
 
 	PostMessageW(window.hwnd, announceMessage(), 0, 0);
 

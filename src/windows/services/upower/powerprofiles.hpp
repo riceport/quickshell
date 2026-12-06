@@ -110,6 +110,7 @@ signals:
 
 private:
 	static ULONG CALLBACK activePlanChanged(void* context, ULONG type, void* setting);
+	Q_INVOKABLE void applyOverlayProfile(int profile);
 	bool refreshActivePlan();
 
 	// clang-format off

@@ -70,7 +70,15 @@ GUID overlayGuidFromProfile(PowerProfile::Enum profile) {
 
 void CALLBACK effectiveModeChanged(EFFECTIVE_POWER_MODE /*mode*/, void* context) {
 	auto* self = static_cast<PowerProfilesQml*>(context);
-	QMetaObject::invokeMethod(self, &PowerProfilesQml::refresh, Qt::QueuedConnection);
+	const auto& api = OverlaySchemeApi::instance();
+	GUID guid {};
+	if (api.get == nullptr || api.get(&guid) != ERROR_SUCCESS) return;
+	QMetaObject::invokeMethod(
+	    self,
+	    "applyOverlayProfile",
+	    Qt::QueuedConnection,
+	    Q_ARG(int, static_cast<int>(profileFromOverlayGuid(guid)))
+	);
 }
 
 } // namespace
@@ -143,8 +151,16 @@ PowerProfilesQml::~PowerProfilesQml() {
 
 ULONG CALLBACK PowerProfilesQml::activePlanChanged(void* context, ULONG /*type*/, void* /*setting*/) {
 	auto* self = static_cast<PowerProfilesQml*>(context);
-	QMetaObject::invokeMethod(self, [self]() { self->refreshActivePlan(); }, Qt::QueuedConnection);
+	GUID* scheme = nullptr;
+	if (PowerGetActiveScheme(nullptr, &scheme) != ERROR_SUCCESS) return ERROR_SUCCESS;
+	const auto profile = profileFromPlanGuid(*scheme);
+	LocalFree(scheme);
+	QMetaObject::invokeMethod(self, [self, profile]() { self->bActivePlanProfile = profile; }, Qt::QueuedConnection);
 	return ERROR_SUCCESS;
+}
+
+void PowerProfilesQml::applyOverlayProfile(int profile) {
+	this->bProfile = static_cast<PowerProfile::Enum>(profile);
 }
 
 bool PowerProfilesQml::refreshActivePlan() {

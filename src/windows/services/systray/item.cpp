@@ -36,6 +36,7 @@ constexpr ULONGLONG PENDING_MAX_MS = 4000;
 constexpr int REPLAY_DELAY_MS = 150;
 constexpr int MENU_CHECK_MS = 3000;
 constexpr int MENU_CHECKS = 20;
+constexpr int MENU_RECHECK_MS = 5000;
 
 } // namespace
 
@@ -82,10 +83,11 @@ void SystemTrayItem::refreshMenuSupport() {
 	const auto usable = !this->exePath.isEmpty();
 	const auto hooked = usable && pid != 0 && (parkHookLoadedIn(pid) || traymenu::reachable(this->hwnd));
 	const auto supported = usable && hooked;
+	if (usable && !hooked && IsWindow(this->hwnd)) SendNotifyMessageW(this->hwnd, WM_NULL, 0, 0);
 
-	if (usable && !hooked && this->menuChecks < MENU_CHECKS) {
+	if (usable && !hooked) {
 		this->menuChecks++;
-		this->menuCheckTimer.start();
+		this->menuCheckTimer.start(this->menuChecks < MENU_CHECKS ? MENU_CHECK_MS : MENU_RECHECK_MS);
 	} else {
 		this->menuCheckTimer.stop();
 	}

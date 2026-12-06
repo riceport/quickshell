@@ -180,7 +180,7 @@ void TrayMenu::onTimeout() {
 	this->waiting = false;
 	this->pendingChoice.clear();
 	TrayMenuBridge::instance()->stopWaiting(this);
-	qCInfo(logTrayMenu) << this->item->executable() << "didn't hand over a Windows menu";
+	qCInfo(logTrayMenu) << this->item->executable() << "didn't hand over its menu in time";
 }
 
 void TrayMenu::onReport(LONG reportSeq, HMENU menu) {
@@ -247,6 +247,12 @@ void TrayMenu::choose(TrayMenuEntry* entry) {
 	this->seq = 0;
 }
 
+void TrayMenu::ownMenuShown() {
+	qCInfo(logTrayMenu) << this->item->executable() << "draws its own menu, so dots get none from it";
+	this->finish();
+	this->item->markWithoutMenu();
+}
+
 void TrayMenu::finish() {
 	this->timeout.stop();
 	if (this->waiting) {
@@ -296,6 +302,10 @@ LRESULT CALLBACK TrayMenuBridge::windowProc(HWND hwnd, UINT msg, WPARAM wParam, 
 		instance()->onReport(static_cast<LONG>(wParam), reinterpret_cast<HMENU>(lParam)); // NOLINT
 		return 0;
 	}
+	if (msg == traymenu::ownMenuMessage()) {
+		instance()->onOwnMenu(static_cast<DWORD>(wParam));
+		return 0;
+	}
 	return DefWindowProcW(hwnd, msg, wParam, lParam);
 }
 
@@ -306,6 +316,12 @@ void TrayMenuBridge::wait(TrayMenu* menu) {
 
 void TrayMenuBridge::stopWaiting(TrayMenu* menu) {
 	if (this->waiting == menu) this->waiting = nullptr;
+}
+
+void TrayMenuBridge::onOwnMenu(DWORD pid) {
+	auto* target = this->waiting.data();
+	if (target == nullptr || pid != target->ownerPid()) return;
+	target->ownMenuShown();
 }
 
 void TrayMenuBridge::onReport(LONG reportSeq, HMENU menu) {

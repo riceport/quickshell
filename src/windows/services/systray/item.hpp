@@ -11,6 +11,7 @@
 #include <qqmlintegration.h>
 #include <qquickimageprovider.h>
 #include <qtclasshelpermacros.h>
+#include <qtimer.h>
 #include <qtmetamacros.h>
 #include <qtypes.h>
 #include <quuid.h>
@@ -85,6 +86,8 @@ public:
 	Q_INVOKABLE void display(QObject* parentWindow, qint32 relativeX, qint32 relativeY);
 
 	void requestMenu() const;
+	void refreshMenuSupport();
+	void markWithoutMenu();
 
 	[[nodiscard]] bool matches(HWND hwnd, UINT uid, const QUuid& guid) const;
 	[[nodiscard]] HWND ownerWindow() const { return this->hwnd; }
@@ -102,7 +105,7 @@ public:
 	void setTitle(const QString& title) { this->bTitle = title; }
 
 	// NOLINTBEGIN(readability-convert-member-functions-to-static)
-	[[nodiscard]] bool hasMenu() const { return true; }
+	[[nodiscard]] bool hasMenu() const { return this->mHasMenu; }
 	[[nodiscard]] qs::menu::QsMenuHandle* menu() const;
 	[[nodiscard]] bool onlyMenu() const { return false; }
 	// NOLINTEND(readability-convert-member-functions-to-static)
@@ -163,6 +166,9 @@ private:
 	UINT uid;
 	QUuid guid;
 	TrayMenu* trayMenu = nullptr;
+	bool mHasMenu = false;
+	int menuChecks = 0;
+	QTimer menuCheckTimer;
 	UINT callbackMessage = 0;
 	UINT version = 0;
 	QString exePath;

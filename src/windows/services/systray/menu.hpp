@@ -73,6 +73,7 @@ public:
 	void onReport(LONG reportSeq, HMENU menu);
 	void choose(TrayMenuEntry* entry);
 	void finish();
+	void ownMenuShown();
 
 private:
 	void request();
@@ -102,6 +103,7 @@ private:
 	explicit TrayMenuBridge();
 	static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
 	void onReport(LONG seq, HMENU menu);
+	void onOwnMenu(DWORD pid);
 
 	HWND sink = nullptr;
 	QPointer<TrayMenu> waiting;

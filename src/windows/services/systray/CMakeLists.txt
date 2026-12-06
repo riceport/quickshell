@@ -5,6 +5,7 @@ qt_add_library(quickshell-windows-systray STATIC
 	host.cpp
 	item.cpp
 	menu.cpp
+	menu_support.cpp
 	qml.cpp
 )
 
@@ -19,7 +20,7 @@ qs_add_module_deps_light(quickshell-windows-systray Quickshell)
 install_qml_module(quickshell-windows-systray)
 
 target_link_libraries(quickshell-windows-systray PRIVATE
-	Qt::Quick Qt::Gui quickshell-core quickshell-windows Riceport::WindowPlatform user32 shell32 ole32 version
+	Qt::Quick Qt::Gui quickshell-core quickshell-windows Riceport::WindowPlatform user32 shell32 ole32 version psapi
 )
 
 qs_module_pch(quickshell-windows-systray SET large)

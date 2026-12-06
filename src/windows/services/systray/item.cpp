@@ -22,6 +22,7 @@
 #include "../../appicon.hpp"
 #include "hook.hpp"
 #include "menu.hpp"
+#include "menu_support.hpp"
 
 namespace qs::windows::services::systray {
 
@@ -32,6 +33,8 @@ QS_LOGGING_CATEGORY(logTrayItem, "quickshell.windows.systray", QtWarningMsg);
 constexpr int FALLBACK_ICON_SIZE = 32;
 constexpr ULONGLONG PENDING_MAX_MS = 4000;
 constexpr int REPLAY_DELAY_MS = 150;
+constexpr int MENU_CHECK_MS = 3000;
+constexpr int MENU_CHECKS = 20;
 
 } // namespace
 
@@ -61,9 +64,42 @@ SystemTrayItem::SystemTrayItem(HWND hwnd, UINT uid, const QUuid& guid, QObject* 
     , hwnd(hwnd)
     , uid(uid)
     , guid(guid)
-    , trayMenu(new TrayMenu(this)) {}
+    , trayMenu(new TrayMenu(this)) {
+	this->menuCheckTimer.setSingleShot(true);
+	this->menuCheckTimer.setInterval(MENU_CHECK_MS);
+	QObject::connect(&this->menuCheckTimer, &QTimer::timeout, this, &SystemTrayItem::refreshMenuSupport);
+}
 
-qs::menu::QsMenuHandle* SystemTrayItem::menu() const { return this->trayMenu; }
+qs::menu::QsMenuHandle* SystemTrayItem::menu() const {
+	return this->mHasMenu ? this->trayMenu : nullptr;
+}
+
+void SystemTrayItem::refreshMenuSupport() {
+	DWORD pid = 0;
+	GetWindowThreadProcessId(this->hwnd, &pid);
+
+	const auto usable = !this->exePath.isEmpty() && importsWindowsMenus(this->exePath)
+	                 && !isElectronApp(this->exePath) && !knownWithoutMenu(this->exePath);
+	const auto hooked = usable && pid != 0 && parkHookLoadedIn(pid);
+	const auto supported = usable && hooked;
+
+	if (usable && !hooked && this->menuChecks < MENU_CHECKS) {
+		this->menuChecks++;
+		this->menuCheckTimer.start();
+	} else {
+		this->menuCheckTimer.stop();
+	}
+
+	if (supported == this->mHasMenu) return;
+	this->mHasMenu = supported;
+	qCDebug(logTrayItem) << "Tray icon" << this->bId.value() << (supported ? "has" : "has no") << "menu";
+	emit this->hasMenuChanged();
+}
+
+void SystemTrayItem::markWithoutMenu() {
+	rememberWithoutMenu(this->exePath);
+	this->refreshMenuSupport();
+}
 
 void SystemTrayItem::requestMenu() const {
 	this->send(WM_RBUTTONDOWN);
@@ -149,6 +185,8 @@ void SystemTrayItem::setIdentity(const QString& id, const QString& title, const 
 	this->bId = id;
 	this->bTitle = title;
 	this->exePath = exePath;
+	this->menuChecks = 0;
+	this->refreshMenuSupport();
 	if (this->image.image.isNull()) this->updateIconSource();
 }
 

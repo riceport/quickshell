@@ -21,6 +21,7 @@
 #include "../../../core/logcat.hpp"
 #include "../../appicon.hpp"
 #include "hook.hpp"
+#include "menu.hpp"
 
 namespace qs::windows::services::systray {
 
@@ -59,7 +60,16 @@ SystemTrayItem::SystemTrayItem(HWND hwnd, UINT uid, const QUuid& guid, QObject* 
     : QObject(parent)
     , hwnd(hwnd)
     , uid(uid)
-    , guid(guid) {}
+    , guid(guid)
+    , trayMenu(new TrayMenu(this)) {}
+
+qs::menu::QsMenuHandle* SystemTrayItem::menu() const { return this->trayMenu; }
+
+void SystemTrayItem::requestMenu() const {
+	this->send(WM_RBUTTONDOWN);
+	this->send(WM_RBUTTONUP);
+	if (this->version >= NOTIFYICON_VERSION) this->send(WM_CONTEXTMENU);
+}
 
 bool SystemTrayItem::matches(HWND hwnd, UINT uid, const QUuid& guid) const {
 	if (!guid.isNull() && guid == this->guid) return true;

@@ -48,6 +48,7 @@ Q_ENUM_NS(Enum);
 } // namespace Category
 
 class SystemTrayItem;
+class TrayMenu;
 
 class TrayIconImage: public QsIndexedImageHandle {
 public:
@@ -83,6 +84,8 @@ public:
 	Q_INVOKABLE void scroll(qint32 delta, bool horizontal) const;
 	Q_INVOKABLE void display(QObject* parentWindow, qint32 relativeX, qint32 relativeY);
 
+	void requestMenu() const;
+
 	[[nodiscard]] bool matches(HWND hwnd, UINT uid, const QUuid& guid) const;
 	[[nodiscard]] HWND ownerWindow() const { return this->hwnd; }
 	[[nodiscard]] UINT iconId() const { return this->uid; }
@@ -100,7 +103,7 @@ public:
 
 	// NOLINTBEGIN(readability-convert-member-functions-to-static)
 	[[nodiscard]] bool hasMenu() const { return true; }
-	[[nodiscard]] qs::menu::QsMenuHandle* menu() const { return nullptr; }
+	[[nodiscard]] qs::menu::QsMenuHandle* menu() const;
 	[[nodiscard]] bool onlyMenu() const { return false; }
 	// NOLINTEND(readability-convert-member-functions-to-static)
 
@@ -159,6 +162,7 @@ private:
 	HWND hwnd;
 	UINT uid;
 	QUuid guid;
+	TrayMenu* trayMenu = nullptr;
 	UINT callbackMessage = 0;
 	UINT version = 0;
 	QString exePath;

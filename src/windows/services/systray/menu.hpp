@@ -18,6 +18,7 @@ namespace qs::windows::services::systray {
 
 class SystemTrayItem;
 class TrayMenu;
+struct OwnMenuItem;
 
 struct TrayMenuItemData {
 	QString text;
@@ -25,6 +26,7 @@ struct TrayMenuItemData {
 	bool enabled = true;
 	bool radio = false;
 	bool checked = false;
+	bool checkable = false;
 	UINT id = 0;
 	HMENU submenu = nullptr;
 };
@@ -47,6 +49,7 @@ public:
 	[[nodiscard]] ObjectModel<menu::QsMenuEntry>* children() override;
 
 	void fill(HMENU menu, int depth);
+	void fill(const QList<OwnMenuItem>& items);
 
 	TrayMenu* owner;
 	HMENU parentMenu;
@@ -73,12 +76,17 @@ public:
 	void onReport(LONG reportSeq, HMENU menu);
 	void choose(TrayMenuEntry* entry);
 	void finish();
-	void ownMenuShown();
+	void ownMenuShown(HWND window);
+	[[nodiscard]] bool inFamily(DWORD pid) const { return this->family.contains(pid); }
 
 private:
 	void request();
 	void clear();
 	void onTimeout();
+	void onOwnMenuRead(const QList<OwnMenuItem>& items);
+	void chooseOwn(const QList<int>& path);
+	void closeOwnMenu();
+	void applyPendingChoice();
 
 	SystemTrayItem* item;
 	quint32 refcount = 0;
@@ -87,6 +95,11 @@ private:
 	TrayMenuEntry* root = nullptr;
 	QList<int> pendingChoice;
 	QTimer timeout;
+	int attempts = 0;
+	QList<DWORD> family;
+	HWND ownWindow = nullptr;
+	quint64 ownToken = 0;
+	bool ownBusy = false;
 };
 
 class TrayMenuBridge: public QObject {
@@ -103,7 +116,7 @@ private:
 	explicit TrayMenuBridge();
 	static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
 	void onReport(LONG seq, HMENU menu);
-	void onOwnMenu(DWORD pid);
+	void onOwnMenu(DWORD pid, HWND window);
 
 	HWND sink = nullptr;
 	QPointer<TrayMenu> waiting;

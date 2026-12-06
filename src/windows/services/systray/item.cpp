@@ -22,6 +22,7 @@
 #include "../../appicon.hpp"
 #include "hook.hpp"
 #include "menu.hpp"
+#include "tray_menu_link.hpp"
 #include "menu_support.hpp"
 
 namespace qs::windows::services::systray {
@@ -78,8 +79,7 @@ void SystemTrayItem::refreshMenuSupport() {
 	DWORD pid = 0;
 	GetWindowThreadProcessId(this->hwnd, &pid);
 
-	const auto usable = !this->exePath.isEmpty() && importsWindowsMenus(this->exePath)
-	                 && !isElectronApp(this->exePath) && !knownWithoutMenu(this->exePath);
+	const auto usable = !this->exePath.isEmpty();
 	const auto hooked = usable && pid != 0 && parkHookLoadedIn(pid);
 	const auto supported = usable && hooked;
 
@@ -94,11 +94,6 @@ void SystemTrayItem::refreshMenuSupport() {
 	this->mHasMenu = supported;
 	qCDebug(logTrayItem) << "Tray icon" << this->bId.value() << (supported ? "has" : "has no") << "menu";
 	emit this->hasMenuChanged();
-}
-
-void SystemTrayItem::markWithoutMenu() {
-	rememberWithoutMenu(this->exePath);
-	this->refreshMenuSupport();
 }
 
 void SystemTrayItem::requestMenu() const {
@@ -268,7 +263,15 @@ void SystemTrayItem::display(
 	this->sendDisplay();
 }
 
+void SystemTrayItem::stopMenuRequests() {
+	this->trayMenu->finish();
+	DWORD pid = 0;
+	GetWindowThreadProcessId(this->hwnd, &pid);
+	if (pid != 0) traymenu::forget(pid);
+}
+
 void SystemTrayItem::sendActivate(bool doubleClick) {
+	this->stopMenuRequests();
 	this->allowForeground();
 	this->send(doubleClick ? WM_LBUTTONDBLCLK : WM_LBUTTONDOWN);
 	this->send(WM_LBUTTONUP);
@@ -276,12 +279,14 @@ void SystemTrayItem::sendActivate(bool doubleClick) {
 }
 
 void SystemTrayItem::sendSecondaryActivate() {
+	this->stopMenuRequests();
 	this->allowForeground();
 	this->send(WM_MBUTTONDOWN);
 	this->send(WM_MBUTTONUP);
 }
 
 void SystemTrayItem::sendDisplay() {
+	this->stopMenuRequests();
 	this->allowForeground();
 	this->send(WM_RBUTTONDOWN);
 	this->send(WM_RBUTTONUP);

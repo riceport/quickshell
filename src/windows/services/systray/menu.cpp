@@ -3,6 +3,7 @@
 #include <string>
 
 #include <qt_windows.h>
+#include <tlhelp32.h>
 
 #include <qlogging.h>
 #include <qloggingcategory.h>
@@ -12,6 +13,7 @@
 
 #include "../../../core/logcat.hpp"
 #include "item.hpp"
+#include "own_menu.hpp"
 #include "tray_menu_link.hpp"
 
 namespace qs::windows::services::systray {
@@ -22,7 +24,32 @@ QS_LOGGING_CATEGORY(logTrayMenu, "quickshell.windows.systray.menu", QtWarningMsg
 
 constexpr int REPORT_TIMEOUT_MS = 1500;
 constexpr int MAX_DEPTH = 8;
+constexpr int MAX_ATTEMPTS = 2;
+constexpr qsizetype MAX_FAMILY = 16;
 constexpr const wchar_t* SINK_CLASS = L"RiceportTrayMenuSink";
+
+QList<DWORD> processFamily(DWORD root) {
+	QList<DWORD> family {root};
+	auto* snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+	if (snapshot == INVALID_HANDLE_VALUE) return family;
+	QList<PROCESSENTRY32W> processes;
+	PROCESSENTRY32W entry {.dwSize = sizeof(PROCESSENTRY32W)};
+	if (Process32FirstW(snapshot, &entry) != FALSE) {
+		do {
+			processes.append(entry);
+		} while (Process32NextW(snapshot, &entry) != FALSE);
+	}
+	CloseHandle(snapshot);
+	for (qsizetype i = 0; i < family.size() && family.size() < MAX_FAMILY; i++) {
+		for (const auto& process: processes) {
+			if (process.th32ParentProcessID != family.at(i) || process.th32ProcessID == family.at(i)) continue;
+			if (!family.contains(process.th32ProcessID) && family.size() < MAX_FAMILY) {
+				family.append(process.th32ProcessID);
+			}
+		}
+	}
+	return family;
+}
 
 } // namespace
 
@@ -91,14 +118,14 @@ TrayMenuEntry::TrayMenuEntry(
     , position(position)
     , data(data) {
 	QObject::connect(this, &menu::QsMenuEntry::triggered, this, [this]() {
-		if (this->data.separator || !this->data.enabled || this->data.submenu != nullptr) return;
+		if (this->data.separator || !this->data.enabled || this->data.submenu != nullptr || this->hasChildren()) return;
 		this->owner->choose(this);
 	});
 }
 
 menu::QsMenuButtonType::Enum TrayMenuEntry::buttonType() const {
 	if (this->data.radio) return menu::QsMenuButtonType::RadioButton;
-	if (this->data.checked) return menu::QsMenuButtonType::CheckBox;
+	if (this->data.checked || this->data.checkable) return menu::QsMenuButtonType::CheckBox;
 	return menu::QsMenuButtonType::None;
 }
 
@@ -120,6 +147,28 @@ void TrayMenuEntry::fill(HMENU menu, int depth) {
 	}
 }
 
+void TrayMenuEntry::fill(const QList<OwnMenuItem>& items) {
+	for (qsizetype i = 0; i < items.size(); i++) {
+		const auto& item = items.at(i);
+		auto* entry = new TrayMenuEntry(
+		    this->owner,
+		    this,
+		    nullptr,
+		    static_cast<int>(i),
+		    TrayMenuItemData {
+		        .text = item.text,
+		        .separator = item.separator,
+		        .enabled = item.enabled,
+		        .radio = item.radio,
+		        .checked = item.checked,
+		        .checkable = item.checkable,
+		    }
+		);
+		entry->fill(item.children);
+		this->mChildren.insertObject(entry);
+	}
+}
+
 TrayMenu::TrayMenu(SystemTrayItem* item): menu::QsMenuHandle(item), item(item) {
 	this->timeout.setSingleShot(true);
 	this->timeout.setInterval(REPORT_TIMEOUT_MS);
@@ -128,6 +177,8 @@ TrayMenu::TrayMenu(SystemTrayItem* item): menu::QsMenuHandle(item), item(item) {
 
 TrayMenu::~TrayMenu() {
 	if (this->seq != 0) traymenu::answer(this->seq, nullptr, -1, 0);
+	this->ownBusy = false;
+	this->closeOwnMenu();
 	TrayMenuBridge::instance()->stopWaiting(this);
 }
 
@@ -141,7 +192,10 @@ menu::QsMenuEntry* TrayMenu::menu() { return this->root; }
 
 void TrayMenu::refHandle() {
 	this->refcount++;
-	if (this->refcount == 1) this->request();
+	if (this->refcount == 1) {
+		this->attempts = 0;
+		this->request();
+	}
 }
 
 void TrayMenu::unrefHandle() {
@@ -158,7 +212,7 @@ void TrayMenu::unrefHandle() {
 }
 
 void TrayMenu::request() {
-	if (this->waiting || this->seq != 0) return;
+	if (this->waiting || this->seq != 0 || this->ownWindow != nullptr) return;
 	if (!TrayMenuBridge::instance()->ready() || !traymenu::available()) {
 		qCInfo(logTrayMenu) << "Tray menus can't be read: the park DLL isn't there";
 		return;
@@ -168,8 +222,10 @@ void TrayMenu::request() {
 	if (pid == 0 || !this->item->hasCallback()) return;
 
 	this->waiting = true;
+	this->attempts++;
+	this->family = processFamily(pid);
 	TrayMenuBridge::instance()->wait(this);
-	traymenu::want(pid);
+	traymenu::wantFamily(pid, this->family.constData(), static_cast<int>(this->family.size()));
 	this->item->requestMenu();
 	this->timeout.start();
 	qCDebug(logTrayMenu) << "Asked" << this->item->executable() << "for its menu";
@@ -178,8 +234,13 @@ void TrayMenu::request() {
 void TrayMenu::onTimeout() {
 	if (!this->waiting) return;
 	this->waiting = false;
-	this->pendingChoice.clear();
 	TrayMenuBridge::instance()->stopWaiting(this);
+	if (this->attempts < MAX_ATTEMPTS && (this->refcount != 0 || !this->pendingChoice.isEmpty())) {
+		qCDebug(logTrayMenu) << this->item->executable() << "didn't answer, asking again";
+		this->request();
+		return;
+	}
+	this->pendingChoice.clear();
 	qCInfo(logTrayMenu) << this->item->executable() << "didn't hand over its menu in time";
 }
 
@@ -199,21 +260,7 @@ void TrayMenu::onReport(LONG reportSeq, HMENU menu) {
 	qCDebug(logTrayMenu) << "Read" << this->root->children()->valueList().size() << "entries from"
 	                     << this->item->executable();
 
-	if (!this->pendingChoice.isEmpty()) {
-		auto path = this->pendingChoice;
-		this->pendingChoice.clear();
-		TrayMenuEntry* entry = this->root;
-		for (auto index: path) {
-			auto list = entry->children()->valueList();
-			if (index < 0 || index >= list.size()) {
-				entry = nullptr;
-				break;
-			}
-			entry = static_cast<TrayMenuEntry*>(list.at(index)); // NOLINT
-		}
-		if (entry != nullptr && entry != this->root) this->choose(entry);
-		else this->finish();
-	}
+	this->applyPendingChoice();
 
 	if (this->refcount == 0) {
 		this->finish();
@@ -224,15 +271,45 @@ void TrayMenu::onReport(LONG reportSeq, HMENU menu) {
 	emit this->menuChanged();
 }
 
-void TrayMenu::choose(TrayMenuEntry* entry) {
-	if (this->seq == 0) {
-		QList<int> path;
-		for (auto* at = entry; at != nullptr && at->position >= 0;
-		     at = qobject_cast<TrayMenuEntry*>(at->parent()))
-		{
-			path.prepend(at->position);
+void TrayMenu::applyPendingChoice() {
+	if (this->pendingChoice.isEmpty() || this->root == nullptr) return;
+	auto path = this->pendingChoice;
+	this->pendingChoice.clear();
+	TrayMenuEntry* entry = this->root;
+	for (auto index: path) {
+		auto list = entry->children()->valueList();
+		if (index < 0 || index >= list.size()) {
+			entry = nullptr;
+			break;
 		}
+		entry = static_cast<TrayMenuEntry*>(list.at(index)); // NOLINT
+	}
+	if (entry != nullptr && entry != this->root) this->choose(entry);
+	else this->finish();
+}
+
+void TrayMenu::choose(TrayMenuEntry* entry) {
+	QList<int> path;
+	for (auto* at = entry; at != nullptr && at->position >= 0; at = qobject_cast<TrayMenuEntry*>(at->parent())) {
+		path.prepend(at->position);
+	}
+
+	const auto own = entry->parentMenu == nullptr;
+	if (own && this->ownBusy) return;
+	if (own && this->ownWindow != nullptr && IsWindowVisible(this->ownWindow) != FALSE) {
+		qCDebug(logTrayMenu) << "Chose" << entry->data.text << "at" << path << "in the menu"
+		                     << this->item->executable() << "draws itself";
+		this->chooseOwn(path);
+		return;
+	}
+	if (own) {
+		this->ownWindow = nullptr;
+		this->ownToken++;
+	}
+
+	if (own || this->seq == 0) {
 		this->pendingChoice = path;
+		this->attempts = 0;
 		qCDebug(logTrayMenu) << "Menu of" << this->item->executable() << "is being asked again, choice"
 		                     << entry->data.text << "waits for it";
 		this->request();
@@ -247,10 +324,68 @@ void TrayMenu::choose(TrayMenuEntry* entry) {
 	this->seq = 0;
 }
 
-void TrayMenu::ownMenuShown() {
-	qCInfo(logTrayMenu) << this->item->executable() << "draws its own menu, so dots get none from it";
-	this->finish();
-	this->item->markWithoutMenu();
+void TrayMenu::ownMenuShown(HWND window) {
+	this->timeout.stop();
+	this->waiting = false;
+	TrayMenuBridge::instance()->stopWaiting(this);
+	this->ownWindow = window;
+	const auto token = ++this->ownToken;
+	qCDebug(logTrayMenu) << this->item->executable() << "draws its own menu, reading it";
+	QPointer<TrayMenu> self(this);
+	OwnMenuReader::instance()->read(window, [self, token](const QList<OwnMenuItem>& items) {
+		if (self == nullptr || self->ownToken != token) return;
+		self->onOwnMenuRead(items);
+	});
+}
+
+void TrayMenu::onOwnMenuRead(const QList<OwnMenuItem>& items) {
+	if (items.isEmpty()) {
+		qCInfo(logTrayMenu) << "The menu" << this->item->executable() << "draws itself can't be read";
+		this->pendingChoice.clear();
+		this->closeOwnMenu();
+		return;
+	}
+	if (this->refcount == 0 && this->pendingChoice.isEmpty()) {
+		this->closeOwnMenu();
+		return;
+	}
+
+	this->clear();
+	this->root = new TrayMenuEntry(this, this, nullptr, -1, TrayMenuItemData {});
+	this->root->fill(items);
+	qCDebug(logTrayMenu) << "Read" << items.size() << "entries from the menu" << this->item->executable()
+	                     << "draws itself";
+
+	this->applyPendingChoice();
+
+	if (this->refcount == 0) {
+		this->finish();
+		this->clear();
+		return;
+	}
+
+	emit this->menuChanged();
+}
+
+void TrayMenu::chooseOwn(const QList<int>& path) {
+	this->ownBusy = true;
+	for (auto pid: this->family) AllowSetForegroundWindow(pid);
+	const auto token = this->ownToken;
+	QPointer<TrayMenu> self(this);
+	OwnMenuReader::instance()->choose(this->ownWindow, path, [self, token, path](bool ok) {
+		if (self == nullptr) return;
+		self->ownBusy = false;
+		if (!ok) qCInfo(logTrayMenu) << "Could not press" << path << "in the menu" << self->item->executable() << "draws itself";
+		if (self->ownToken == token) self->closeOwnMenu();
+	});
+}
+
+void TrayMenu::closeOwnMenu() {
+	if (this->ownBusy || this->ownWindow == nullptr) return;
+	SendNotifyMessageW(this->ownWindow, traymenu::ownCloseMessage(), 0, 0);
+	qCDebug(logTrayMenu) << "Closed the hidden menu of" << this->item->executable();
+	this->ownWindow = nullptr;
+	this->ownToken++;
 }
 
 void TrayMenu::finish() {
@@ -263,6 +398,7 @@ void TrayMenu::finish() {
 		traymenu::answer(this->seq, nullptr, -1, 0);
 		this->seq = 0;
 	}
+	this->closeOwnMenu();
 }
 
 void TrayMenu::clear() {
@@ -303,7 +439,7 @@ LRESULT CALLBACK TrayMenuBridge::windowProc(HWND hwnd, UINT msg, WPARAM wParam, 
 		return 0;
 	}
 	if (msg == traymenu::ownMenuMessage()) {
-		instance()->onOwnMenu(static_cast<DWORD>(wParam));
+		instance()->onOwnMenu(static_cast<DWORD>(wParam), reinterpret_cast<HWND>(lParam)); // NOLINT
 		return 0;
 	}
 	return DefWindowProcW(hwnd, msg, wParam, lParam);
@@ -318,10 +454,15 @@ void TrayMenuBridge::stopWaiting(TrayMenu* menu) {
 	if (this->waiting == menu) this->waiting = nullptr;
 }
 
-void TrayMenuBridge::onOwnMenu(DWORD pid) {
+void TrayMenuBridge::onOwnMenu(DWORD pid, HWND window) {
 	auto* target = this->waiting.data();
-	if (target == nullptr || pid != target->ownerPid()) return;
-	target->ownMenuShown();
+	if (target == nullptr || !target->inFamily(pid)) {
+		qCDebug(logTrayMenu) << "Nobody asked for the menu of process" << pid << "closing it";
+		SendNotifyMessageW(window, traymenu::ownCloseMessage(), 0, 0);
+		return;
+	}
+	this->waiting = nullptr;
+	target->ownMenuShown(window);
 }
 
 void TrayMenuBridge::onReport(LONG reportSeq, HMENU menu) {

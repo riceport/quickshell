@@ -87,7 +87,6 @@ public:
 
 	void requestMenu() const;
 	void refreshMenuSupport();
-	void markWithoutMenu();
 
 	[[nodiscard]] bool matches(HWND hwnd, UINT uid, const QUuid& guid) const;
 	[[nodiscard]] HWND ownerWindow() const { return this->hwnd; }
@@ -154,6 +153,7 @@ private:
 
 	void allowForeground() const;
 	void send(UINT event) const;
+	void stopMenuRequests();
 	void sendActivate(bool doubleClick);
 	void sendSecondaryActivate();
 	void sendDisplay();

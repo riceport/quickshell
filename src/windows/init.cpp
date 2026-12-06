@@ -38,6 +38,7 @@
 #include <dwmapi.h>
 
 Q_IMPORT_PLUGIN(QsWindowsSceneGraphPlugin);
+Q_IMPORT_PLUGIN(QsKtxImagePlugin);
 
 namespace {
 

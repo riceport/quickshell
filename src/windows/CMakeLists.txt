@@ -131,12 +131,13 @@ add_subdirectory(compat)
 add_subdirectory(hyprland)
 add_subdirectory(bluetooth)
 add_subdirectory(third_party/material_color)
+add_subdirectory(third_party/rgbcx)
 
 if (CRASH_HANDLER)
 	add_subdirectory(crash)
 endif()
 
-add_library(quickshell-windows-init OBJECT init.cpp animation_timing.cpp linux_standardpaths.cpp)
+add_library(quickshell-windows-init OBJECT init.cpp animation_timing.cpp linux_standardpaths.cpp image/ktx_image_plugin.cpp)
 
 target_link_libraries(quickshell-windows PRIVATE
 	Riceport::WindowPlatform
@@ -182,8 +183,8 @@ target_link_libraries(quickshell-windows PRIVATE
 	riceport-ipc
 	quickshell-build
 )
-target_link_libraries(quickshell-windows-init PRIVATE Qt::Quick Qt::QuickPrivate Qt::Qml riceport-runtime)
-set_source_files_properties(animation_timing.cpp PROPERTIES COMPILE_DEFINITIONS QT_STATICPLUGIN)
+target_link_libraries(quickshell-windows-init PRIVATE Qt::Quick Qt::QuickPrivate Qt::Qml riceport-runtime rgbcx)
+set_source_files_properties(animation_timing.cpp image/ktx_image_plugin.cpp PROPERTIES COMPILE_DEFINITIONS QT_STATICPLUGIN)
 
 qs_module_pch(quickshell-windows SET large)
 

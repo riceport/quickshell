@@ -1,0 +1,1 @@
+rgbcx from bc7enc_rdo by Richard Geldreich (MIT or public domain, see LICENSE), copied unchanged from caelestia-shell d88fc0a (plugin/3rdparty/rgbcx). Used only to unpack BC3 blocks in image/ktx_image_plugin.cpp.

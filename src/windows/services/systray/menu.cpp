@@ -23,6 +23,8 @@ namespace {
 QS_LOGGING_CATEGORY(logTrayMenu, "quickshell.windows.systray.menu", QtWarningMsg);
 
 constexpr int REPORT_TIMEOUT_MS = 1500;
+constexpr int UNCONFIRMED_TIMEOUT_MS = 700;
+constexpr int STARVED_RETRY_MS = 250;
 constexpr int MAX_DEPTH = 8;
 constexpr int MAX_ATTEMPTS = 2;
 constexpr qsizetype MAX_FAMILY = 16;
@@ -173,6 +175,9 @@ TrayMenu::TrayMenu(SystemTrayItem* item): menu::QsMenuHandle(item), item(item) {
 	this->timeout.setSingleShot(true);
 	this->timeout.setInterval(REPORT_TIMEOUT_MS);
 	QObject::connect(&this->timeout, &QTimer::timeout, this, &TrayMenu::onTimeout);
+	this->retry.setSingleShot(true);
+	this->retry.setInterval(STARVED_RETRY_MS);
+	QObject::connect(&this->retry, &QTimer::timeout, this, &TrayMenu::onRetry);
 }
 
 TrayMenu::~TrayMenu() {
@@ -221,14 +226,17 @@ void TrayMenu::request() {
 	const auto pid = this->ownerPid();
 	if (pid == 0 || !this->item->hasCallback()) return;
 
+	TrayMenuBridge::instance()->takeOver(this);
 	this->waiting = true;
 	this->attempts++;
 	this->family = processFamily(pid);
 	TrayMenuBridge::instance()->wait(this);
 	traymenu::wantFamily(pid, this->family.constData(), static_cast<int>(this->family.size()));
-	this->item->requestMenu();
+	this->otherVersion = this->attempts > 1 && !this->item->versionConfirmed();
+	this->item->requestMenu(this->otherVersion);
+	this->timeout.setInterval(this->item->versionConfirmed() ? REPORT_TIMEOUT_MS : UNCONFIRMED_TIMEOUT_MS);
 	this->timeout.start();
-	qCDebug(logTrayMenu) << "Asked" << this->item->executable() << "for its menu";
+	qCDebug(logTrayMenu) << "Asked" << this->item->executable() << "for its menu, version" << this->item->iconVersion();
 }
 
 void TrayMenu::onTimeout() {
@@ -236,7 +244,8 @@ void TrayMenu::onTimeout() {
 	this->waiting = false;
 	TrayMenuBridge::instance()->stopWaiting(this);
 	if (this->attempts < MAX_ATTEMPTS && (this->refcount != 0 || !this->pendingChoice.isEmpty())) {
-		qCDebug(logTrayMenu) << this->item->executable() << "didn't answer, asking again";
+		qCDebug(logTrayMenu) << this->item->executable() << "didn't answer, asking again"
+		                     << (this->item->versionConfirmed() ? "" : "in the other message format");
 		this->request();
 		return;
 	}
@@ -244,9 +253,29 @@ void TrayMenu::onTimeout() {
 	qCInfo(logTrayMenu) << this->item->executable() << "didn't hand over its menu in time";
 }
 
+void TrayMenu::answered() {
+	if (!this->otherVersion) return;
+	this->otherVersion = false;
+	this->item->flipVersion();
+	qCDebug(logTrayMenu) << this->item->executable() << "answered in the other message format, version now"
+	                     << this->item->iconVersion();
+}
+
+void TrayMenu::onRetry() {
+	if (this->refcount == 0 || this->root != nullptr || this->waiting || this->ownWindow != nullptr) return;
+	if (TrayMenuBridge::instance()->busyFor(this)) {
+		this->retry.start();
+		return;
+	}
+	qCDebug(logTrayMenu) << "Menu of" << this->item->executable() << "was cut short and is still shown, asking again";
+	this->attempts = 0;
+	this->request();
+}
+
 void TrayMenu::onReport(LONG reportSeq, HMENU menu) {
 	this->timeout.stop();
 	this->waiting = false;
+	this->answered();
 
 	if (this->refcount == 0 && this->pendingChoice.isEmpty()) {
 		traymenu::answer(reportSeq, nullptr, -1, 0);
@@ -328,6 +357,7 @@ void TrayMenu::ownMenuShown(HWND window) {
 	this->timeout.stop();
 	this->waiting = false;
 	TrayMenuBridge::instance()->stopWaiting(this);
+	this->answered();
 	this->ownWindow = window;
 	const auto token = ++this->ownToken;
 	qCDebug(logTrayMenu) << this->item->executable() << "draws its own menu, reading it";
@@ -343,6 +373,7 @@ void TrayMenu::onOwnMenuRead(const QList<OwnMenuItem>& items) {
 		qCInfo(logTrayMenu) << "The menu" << this->item->executable() << "draws itself can't be read";
 		this->pendingChoice.clear();
 		this->closeOwnMenu();
+		if (this->refcount != 0) this->retry.start();
 		return;
 	}
 	if (this->refcount == 0 && this->pendingChoice.isEmpty()) {
@@ -383,12 +414,19 @@ void TrayMenu::chooseOwn(const QList<int>& path) {
 void TrayMenu::closeOwnMenu() {
 	if (this->ownBusy || this->ownWindow == nullptr) return;
 	SendNotifyMessageW(this->ownWindow, traymenu::ownCloseMessage(), 0, 0);
+	traymenu::releaseOwnMenu();
 	qCDebug(logTrayMenu) << "Closed the hidden menu of" << this->item->executable();
 	this->ownWindow = nullptr;
 	this->ownToken++;
 }
 
+void TrayMenu::preempt() {
+	this->finish();
+	if (this->refcount != 0 && this->root == nullptr) this->retry.start();
+}
+
 void TrayMenu::finish() {
+	this->retry.stop();
 	this->timeout.stop();
 	if (this->waiting) {
 		this->waiting = false;
@@ -446,8 +484,19 @@ LRESULT CALLBACK TrayMenuBridge::windowProc(HWND hwnd, UINT msg, WPARAM wParam, 
 }
 
 void TrayMenuBridge::wait(TrayMenu* menu) {
-	if (this->waiting != nullptr && this->waiting != menu) this->waiting->finish();
+	if (this->waiting != nullptr && this->waiting != menu) this->waiting->preempt();
 	this->waiting = menu;
+}
+
+void TrayMenuBridge::takeOver(TrayMenu* menu) {
+	auto* previous = this->holder.data();
+	this->holder = menu;
+	if (previous != nullptr && previous != menu) previous->preempt();
+}
+
+bool TrayMenuBridge::busyFor(TrayMenu* menu) const {
+	auto* current = this->holder.data();
+	return current != nullptr && current != menu && current->inUse();
 }
 
 void TrayMenuBridge::stopWaiting(TrayMenu* menu) {

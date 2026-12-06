@@ -96,10 +96,12 @@ void SystemTrayItem::refreshMenuSupport() {
 	emit this->hasMenuChanged();
 }
 
-void SystemTrayItem::requestMenu() const {
-	this->send(WM_RBUTTONDOWN);
-	this->send(WM_RBUTTONUP);
-	if (this->version >= NOTIFYICON_VERSION) this->send(WM_CONTEXTMENU);
+void SystemTrayItem::requestMenu(bool otherVersion) const {
+	UINT version = this->version;
+	if (otherVersion) version = version >= NOTIFYICON_VERSION_4 ? 0 : NOTIFYICON_VERSION_4;
+	this->send(WM_RBUTTONDOWN, version);
+	this->send(WM_RBUTTONUP, version);
+	if (version >= NOTIFYICON_VERSION) this->send(WM_CONTEXTMENU, version);
 }
 
 bool SystemTrayItem::matches(HWND hwnd, UINT uid, const QUuid& guid) const {
@@ -120,15 +122,20 @@ void SystemTrayItem::update(const TrayIconMessage& message) {
 	if ((message.flags & NIF_GUID) != 0) this->guid = message.guid;
 	if ((message.flags & NIF_MESSAGE) != 0) {
 		this->callbackMessage = message.callbackMessage;
+		if (message.message == NIM_ADD && !message.seeded) this->versionKnown = false;
 	} else if (!hadCallback && message.message == NIM_MODIFY && !message.seeded
 	           && message.callbackMessage >= WM_USER && message.callbackMessage <= 0xffff)
 	{
 		this->callbackMessage = message.callbackMessage;
 		auto version = message.version;
-		if (version == NOTIFYICON_VERSION || version == NOTIFYICON_VERSION_4) this->version = version;
+		this->versionKnown = version == NOTIFYICON_VERSION || version == NOTIFYICON_VERSION_4;
+		if (this->versionKnown) this->version = version;
 	}
 
-	if (message.message == NIM_SETVERSION) this->version = message.version;
+	if (message.message == NIM_SETVERSION) {
+		this->version = message.version;
+		this->versionKnown = true;
+	}
 
 	if ((message.flags & NIF_ICON) != 0) {
 		this->image.image = message.icon;
@@ -206,13 +213,17 @@ void SystemTrayItem::allowForeground() const {
 	if (pid != 0) AllowSetForegroundWindow(pid);
 }
 
-void SystemTrayItem::send(UINT event) const {
+void SystemTrayItem::flipVersion() { this->version = this->version >= NOTIFYICON_VERSION_4 ? 0 : NOTIFYICON_VERSION_4; }
+
+void SystemTrayItem::send(UINT event) const { this->send(event, this->version); }
+
+void SystemTrayItem::send(UINT event, UINT version) const {
 	if (this->callbackMessage == 0 || !this->ownerAlive()) return;
 
 	WPARAM wParam = 0;
 	LPARAM lParam = 0;
 
-	if (this->version >= NOTIFYICON_VERSION_4) {
+	if (version >= NOTIFYICON_VERSION_4) {
 		POINT cursor {};
 		GetCursorPos(&cursor);
 		wParam = MAKEWPARAM(static_cast<WORD>(cursor.x), static_cast<WORD>(cursor.y));

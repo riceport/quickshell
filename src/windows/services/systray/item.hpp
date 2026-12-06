@@ -85,7 +85,7 @@ public:
 	Q_INVOKABLE void scroll(qint32 delta, bool horizontal) const;
 	Q_INVOKABLE void display(QObject* parentWindow, qint32 relativeX, qint32 relativeY);
 
-	void requestMenu() const;
+	void requestMenu(bool otherVersion = false) const;
 	void refreshMenuSupport();
 
 	[[nodiscard]] bool matches(HWND hwnd, UINT uid, const QUuid& guid) const;
@@ -94,6 +94,9 @@ public:
 	[[nodiscard]] QUuid iconGuid() const { return this->guid; }
 	[[nodiscard]] bool ownerAlive() const;
 	[[nodiscard]] bool hasCallback() const { return this->callbackMessage != 0; }
+	[[nodiscard]] bool versionConfirmed() const { return this->versionKnown; }
+	[[nodiscard]] UINT iconVersion() const { return this->version; }
+	void flipVersion();
 	[[nodiscard]] const QString& executable() const { return this->exePath; }
 
 	void update(const TrayIconMessage& message);
@@ -153,6 +156,7 @@ private:
 
 	void allowForeground() const;
 	void send(UINT event) const;
+	void send(UINT event, UINT version) const;
 	void stopMenuRequests();
 	void sendActivate(bool doubleClick);
 	void sendSecondaryActivate();
@@ -171,6 +175,7 @@ private:
 	QTimer menuCheckTimer;
 	UINT callbackMessage = 0;
 	UINT version = 0;
+	bool versionKnown = true;
 	QString exePath;
 	QString tip;
 	TrayIconImage image;

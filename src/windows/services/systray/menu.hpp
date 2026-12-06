@@ -76,13 +76,17 @@ public:
 	void onReport(LONG reportSeq, HMENU menu);
 	void choose(TrayMenuEntry* entry);
 	void finish();
+	void preempt();
 	void ownMenuShown(HWND window);
 	[[nodiscard]] bool inFamily(DWORD pid) const { return this->family.contains(pid); }
+	[[nodiscard]] bool inUse() const { return this->refcount != 0; }
 
 private:
 	void request();
 	void clear();
 	void onTimeout();
+	void onRetry();
+	void answered();
 	void onOwnMenuRead(const QList<OwnMenuItem>& items);
 	void chooseOwn(const QList<int>& path);
 	void closeOwnMenu();
@@ -95,6 +99,8 @@ private:
 	TrayMenuEntry* root = nullptr;
 	QList<int> pendingChoice;
 	QTimer timeout;
+	QTimer retry;
+	bool otherVersion = false;
 	int attempts = 0;
 	QList<DWORD> family;
 	HWND ownWindow = nullptr;
@@ -110,6 +116,8 @@ public:
 
 	[[nodiscard]] bool ready() const { return this->sink != nullptr; }
 	void wait(TrayMenu* menu);
+	void takeOver(TrayMenu* menu);
+	[[nodiscard]] bool busyFor(TrayMenu* menu) const;
 	void stopWaiting(TrayMenu* menu);
 
 private:
@@ -120,6 +128,7 @@ private:
 
 	HWND sink = nullptr;
 	QPointer<TrayMenu> waiting;
+	QPointer<TrayMenu> holder;
 };
 
 } // namespace qs::windows::services::systray

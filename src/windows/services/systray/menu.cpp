@@ -230,6 +230,7 @@ void TrayMenu::request() {
 	this->waiting = true;
 	this->attempts++;
 	this->family = processFamily(pid);
+	traymenu::prepareFor(this->item->ownerWindow());
 	TrayMenuBridge::instance()->wait(this);
 	traymenu::wantFamily(pid, this->family.constData(), static_cast<int>(this->family.size()));
 	this->otherVersion = this->attempts > 1 && !this->item->versionConfirmed();

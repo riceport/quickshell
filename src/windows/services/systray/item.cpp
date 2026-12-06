@@ -80,7 +80,7 @@ void SystemTrayItem::refreshMenuSupport() {
 	GetWindowThreadProcessId(this->hwnd, &pid);
 
 	const auto usable = !this->exePath.isEmpty();
-	const auto hooked = usable && pid != 0 && parkHookLoadedIn(pid);
+	const auto hooked = usable && pid != 0 && (parkHookLoadedIn(pid) || traymenu::reachable(this->hwnd));
 	const auto supported = usable && hooked;
 
 	if (usable && !hooked && this->menuChecks < MENU_CHECKS) {

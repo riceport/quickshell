@@ -1,3 +1,4 @@
+#include "background_blur.hpp"
 #include "native_corners.hpp"
 #include "panel_window.hpp"
 #include <algorithm>
@@ -891,6 +892,7 @@ namespace {
 
 void WinPanelWindow::updateLayer() {
 	if (this->window == nullptr) return;
+	BackgroundBlur::instance()->track(this);
 
 	auto layer = this->bLayer.value();
 	auto* hwnd = this->hwnd();

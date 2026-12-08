@@ -62,6 +62,10 @@ void MirrorWindow::apply(const QCborMap& fields) {
 	if (has("tiled")) this->mTiled = static_cast<qint32>(get("tiled").toInteger());
 	if (has("ov")) this->mOverview = rectFrom(get("ov"));
 	if (has("special")) this->mSpecial = get("special").toBool();
+	if (has("blur") && get("blur").toBool() != this->mBlur) {
+		this->mBlur = get("blur").toBool();
+		emit this->blurChanged();
+	}
 
 	if (has("title")) this->bTitle = get("title").toString();
 	if (has("app")) this->bAppId = get("app").toString();
@@ -360,6 +364,11 @@ void WmMirror::apply(const QCborMap& message) {
 		    hwndFrom(message.value(QStringLiteral("h"))),
 		    static_cast<quint32>(message.value(QStringLiteral("time")).toInteger())
 		);
+	} else if (type == QStringLiteral("sliding")) {
+		auto sliding = message.value(QStringLiteral("on")).toBool();
+		if (sliding == this->mSliding) return;
+		this->mSliding = sliding;
+		emit this->slidingChanged();
 	} else if (type == QStringLiteral("shown")) {
 		auto shown = static_cast<qsizetype>(message.value(QStringLiteral("i")).toInteger());
 		if (shown == this->mShown) return;

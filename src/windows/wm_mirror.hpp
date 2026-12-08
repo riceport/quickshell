@@ -59,6 +59,7 @@ public:
 	[[nodiscard]] qint32 tiled() const { return this->mTiled; }
 	[[nodiscard]] QRect overviewTileRect() const { return this->mOverview; }
 	[[nodiscard]] bool special() const { return this->mSpecial; }
+	[[nodiscard]] bool blur() const { return this->mBlur; }
 
 	void activate(bool followDesktop = true);
 	void close();
@@ -79,6 +80,7 @@ signals:
 	void fullscreenChanged();
 	void activatedChanged();
 	void desktopChanged();
+	void blurChanged();
 
 private:
 	friend class WmMirror;
@@ -92,6 +94,7 @@ private:
 	qint32 mTiled = -1;
 	QRect mOverview;
 	bool mSpecial = false;
+	bool mBlur = true;
 
 	// clang-format off
 	Q_OBJECT_BINDABLE_PROPERTY(MirrorWindow, QString, bTitle, &MirrorWindow::titleChanged);
@@ -125,6 +128,7 @@ public:
 	[[nodiscard]] MirrorWindow* windowFor(HWND hwnd) const { return this->byHwnd.value(hwnd); }
 	[[nodiscard]] qsizetype shownDesktop() const { return this->mShown; }
 	[[nodiscard]] bool specialShown() const { return this->mSpecialShown; }
+	[[nodiscard]] bool sliding() const { return this->mSliding; }
 	[[nodiscard]] HMONITOR specialMonitor() const { return this->mSpecialMonitor; }
 	[[nodiscard]] const QList<Desktop>& desktops() const { return this->mDesktops; }
 	[[nodiscard]] qsizetype currentDesktop() const { return this->mCurrentDesktop; }
@@ -179,6 +183,7 @@ signals:
 	void desktopAccessorReady();
 	void hyprlandBindsChanged();
 	void specialShownChanged();
+	void slidingChanged();
 	void specialMembershipChanged();
 	void windowTilingChanged(MirrorWindow* window);
 	void layoutApplied();
@@ -212,6 +217,7 @@ private:
 	QString mHyprConfigPath;
 	QList<QCborMap> mBinds;
 	bool mSpecialShown = false;
+	bool mSliding = false;
 	HMONITOR mSpecialMonitor = nullptr;
 	QHash<QString, QVariant> settings;
 	riceport::state::Client* channel = nullptr;

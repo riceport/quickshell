@@ -27,6 +27,7 @@ qt_add_library(quickshell-windows STATIC
 	panel_animation.cpp
 	panel_effects.cpp
 	layer_rules.cpp
+	background_blur.cpp
 	blur.cpp
 	blur_shapes.cpp
 	hotkeys.cpp
@@ -68,6 +69,10 @@ install_qml_module(quickshell-windows)
 qt_add_resources(quickshell-windows "windows-panel-effects"
 	PREFIX "/Quickshell/Windows"
 	FILES shaders/panel_effect.frag.qsb
+		shaders/blur_prepare.frag.qsb
+		shaders/blur_down.frag.qsb
+		shaders/blur_up.frag.qsb
+		shaders/blur_patch.frag.qsb
 )
 
 

@@ -27,6 +27,7 @@
 #include "input_mask.hpp"
 #include "linux_standardpaths.hpp"
 #include "plugin_paths.hpp"
+#include "system/browser_policies.hpp"
 #include "system/terminal_theme.hpp"
 #include "wm_mirror.hpp"
 #include "wm_provider.hpp"
@@ -189,6 +190,7 @@ class WindowsPlugin: public QsEnginePlugin {
 			riceport::runtime::installFileEngine();
 			qs::windows::redirectDotPluginPaths();
 			qs::windows::startTerminalTheme();
+			qs::windows::startBrowserPolicies();
 			for (const auto* name: {"HYPRLAND_INSTANCE_SIGNATURE", "XDG_RUNTIME_DIR"}) {
 				if (qEnvironmentVariableIsSet(name)) continue;
 				const auto value = riceport::runtime::environmentValue(QString::fromLatin1(name));

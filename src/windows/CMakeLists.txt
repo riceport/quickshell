@@ -72,6 +72,7 @@ qt_add_library(quickshell-windows STATIC
 	system/equalizer_apo.cpp
 	system/file_index.cpp
 	system/terminal_colors.cpp
+	system/browser_policies.cpp
 	system/terminal_theme.cpp
 	system/terminal_colors_math.cpp
 	system/registry_util.cpp

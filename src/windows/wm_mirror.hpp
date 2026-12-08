@@ -156,7 +156,6 @@ public:
 	void setFullscreenAppActive(bool active);
 	void watchSettings(const QString& group);
 	[[nodiscard]] QVariant setting(const QString& key) const { return this->settings.value(key); }
-	void configure(const QString& key, const QVariant& value);
 	void relayout();
 	void mouseHookInstalled();
 	void dispatch(const QString& request);
@@ -186,7 +185,6 @@ signals:
 	void settingChanged(const QString& key);
 	void verticalSwiped();
 	void pinched();
-	void fullscreenConflict(const QString& appId, const QString& title, bool exclusive);
 
 private:
 	WmMirror();

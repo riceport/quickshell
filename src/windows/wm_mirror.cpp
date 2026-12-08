@@ -188,8 +188,6 @@ void WmMirror::remember(const QCborMap& command) {
 		return;
 	} else if (type == QStringLiteral("hyprConfig")) {
 		key = type;
-	} else if (type == QStringLiteral("configure")) {
-		key = QStringLiteral("configure:") + command.value(QStringLiteral("k")).toString();
 	} else if (type == QStringLiteral("touchpad") || type == QStringLiteral("workspaceWheel")
 	           || type == QStringLiteral("fullscreenApp") || type == QStringLiteral("superDragSuspended")
 	           || type == QStringLiteral("taskbarHidden")
@@ -274,14 +272,6 @@ void WmMirror::stackPanel(const QCborMap& panel) {
 
 void WmMirror::watchSettings(const QString& group) {
 	this->send({{QStringLiteral("t"), QStringLiteral("watchSettings")}, {QStringLiteral("g"), group}});
-}
-
-void WmMirror::configure(const QString& key, const QVariant& value) {
-	this->send({
-	    {QStringLiteral("t"), QStringLiteral("configure")},
-	    {QStringLiteral("k"), key},
-	    {QStringLiteral("v"), QCborValue::fromVariant(value)},
-	});
 }
 
 void WmMirror::dispatch(const QString& request) {
@@ -402,12 +392,6 @@ void WmMirror::apply(const QCborMap& message) {
 		auto differs = !known || this->settings.value(key) != value;
 		this->settings.insert(key, value);
 		if (message.value(QStringLiteral("changed")).toBool() || (known && differs)) emit this->settingChanged(key);
-	} else if (type == QStringLiteral("fullscreenConflict")) {
-		emit this->fullscreenConflict(
-		    message.value(QStringLiteral("app")).toString(),
-		    message.value(QStringLiteral("title")).toString(),
-		    message.value(QStringLiteral("exclusive")).toBool()
-		);
 	} else if (type == QStringLiteral("verticalSwiped")) {
 		emit this->verticalSwiped();
 	} else if (type == QStringLiteral("pinched")) {

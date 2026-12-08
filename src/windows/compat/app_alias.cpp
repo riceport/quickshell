@@ -2,6 +2,7 @@
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shlwapi.h>
+#include <tlhelp32.h>
 
 #include <algorithm>
 #include <array>
@@ -241,6 +242,45 @@ bool browser(const std::vector<std::wstring>& targets) {
 	return opened;
 }
 
+std::wstring chromiumProgram(const std::wstring& name) {
+	const wchar_t* relative = nullptr;
+	if (name == L"google-chrome-stable" || name == L"google-chrome") relative = L"/Google/Chrome/Application/chrome.exe";
+	else if (name == L"brave" || name == L"brave-browser") relative = L"/BraveSoftware/Brave-Browser/Application/brave.exe";
+	else if (name == L"chromium" || name == L"chromium-browser") relative = L"/Chromium/Application/chrome.exe";
+	if (relative == nullptr) return {};
+	for (const auto* base: {L"ProgramFiles", L"ProgramFiles(x86)", L"LOCALAPPDATA"}) {
+		const auto dir = environment(base);
+		if (dir.empty()) continue;
+		auto candidate = dir + relative;
+		std::ranges::replace(candidate, L'/', L'\\');
+		if (GetFileAttributesW(candidate.c_str()) != INVALID_FILE_ATTRIBUTES) return candidate;
+	}
+	return {};
+}
+
+bool running(const std::wstring& program) {
+	auto* snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+	if (snapshot == INVALID_HANDLE_VALUE) return false;
+	const auto exe = std::wstring(PathFindFileNameW(program.c_str()));
+	PROCESSENTRY32W entry {};
+	entry.dwSize = sizeof(entry);
+	auto found = false;
+	for (auto more = Process32FirstW(snapshot, &entry); more && !found; more = Process32NextW(snapshot, &entry)) {
+		if (_wcsicmp(entry.szExeFile, exe.c_str()) != 0) continue;
+		auto* process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ProcessID);
+		if (process == nullptr) continue;
+		std::wstring path(MAX_PATH, L'\0');
+		auto size = static_cast<DWORD>(path.size());
+		if (QueryFullProcessImageNameW(process, 0, path.data(), &size)) {
+			path.resize(size);
+			found = _wcsicmp(path.c_str(), program.c_str()) == 0;
+		}
+		CloseHandle(process);
+	}
+	CloseHandle(snapshot);
+	return found;
+}
+
 bool textEditor(const std::vector<std::wstring>& targets) {
 	auto program = associatedProgram(L".txt", ASSOCF_NONE);
 	if (program.empty()) program = L"notepad.exe";
@@ -264,6 +304,8 @@ int wmain(int argc, wchar_t** argv) {
 		    return std::wstring_view(argument) == L"--no-startup-window";
 	    }))
 	{
+		const auto program = chromiumProgram(name);
+		if (!program.empty() && running(program)) passThrough(program, argc, argv);
 		return 0;
 	}
 	const auto targets = operands(argc, argv);

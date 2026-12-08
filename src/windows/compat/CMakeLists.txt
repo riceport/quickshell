@@ -15,6 +15,11 @@ set_target_properties(pidof PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_
 target_compile_features(pidof PRIVATE cxx_std_20)
 install(TARGETS pidof RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
+add_executable(sass sass.cpp)
+set_target_properties(sass PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+target_compile_features(sass PRIVATE cxx_std_20)
+install(TARGETS sass RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+
 add_executable(dconf dconf.cpp)
 set_target_properties(dconf PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 target_compile_features(dconf PRIVATE cxx_std_20)

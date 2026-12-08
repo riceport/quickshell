@@ -131,6 +131,7 @@ configure_file(gsettings "${CMAKE_BINARY_DIR}/gsettings" @ONLY NEWLINE_STYLE UNI
 configure_file(riceport-dot-components "${CMAKE_BINARY_DIR}/riceport-dot-components" @ONLY NEWLINE_STYLE UNIX)
 configure_file(riceport-dot-components.py "${CMAKE_BINARY_DIR}/riceport-dot-components.py" @ONLY NEWLINE_STYLE UNIX)
 configure_file(sitecustomize.py "${CMAKE_BINARY_DIR}/sitecustomize.py" @ONLY NEWLINE_STYLE UNIX)
+configure_file(fcntl.py "${CMAKE_BINARY_DIR}/fcntl.py" @ONLY NEWLINE_STYLE UNIX)
 
 qt_add_executable(cliphist clipboard_cli.cpp)
 set_target_properties(cliphist PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")

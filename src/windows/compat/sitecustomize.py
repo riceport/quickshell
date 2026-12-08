@@ -104,3 +104,105 @@ if os.name == "nt":
             return _popen_init(self, args, *rest, **kwargs)
 
         subprocess.Popen.__init__ = _popen
+
+        _home = os.environ.get("HOME", "")
+        _expanduser = ntpath.expanduser
+
+        def _linux_expanduser(path):
+            text = os.fsdecode(os.fspath(path)) if not isinstance(path, str) else path
+            if _home and (text == "~" or text.startswith(("~/", "~\\"))):
+                expanded = _home + text[1:]
+                return os.fsencode(expanded) if isinstance(path, bytes) else expanded
+            return _expanduser(path)
+
+        ntpath.expanduser = _linux_expanduser
+
+        import ctypes
+        import socket
+
+        if not hasattr(socket, "AF_UNIX"):
+            socket.AF_UNIX = 1
+
+        def _hypr_pipe(path):
+            text = os.fsdecode(os.fspath(path)).replace("\\", "/")
+            if text.endswith("/.socket2.sock"):
+                suffix = ".socket2"
+            elif text.endswith("/.socket.sock"):
+                suffix = ".socket"
+            else:
+                return None
+            session = ctypes.c_ulong(0)
+            ctypes.windll.kernel32.ProcessIdToSessionId(os.getpid(), ctypes.byref(session))
+            ending = f".{session.value}{suffix}"
+            pipes = r"\\.\pipe" + "\\"
+            for name in os.listdir(pipes):
+                if name.startswith("riceport-wm.") and name.endswith(ending):
+                    return pipes + name
+            raise FileNotFoundError(f"riceport-wm is not running ({text})")
+
+        class _UnixSocket:
+            def __init__(self, family=socket.AF_UNIX, type=socket.SOCK_STREAM, proto=0, fileno=None):
+                self.family = family
+                self.type = type
+                self._pipe = None
+
+            def connect(self, address):
+                pipe = _hypr_pipe(address)
+                if pipe is None:
+                    raise ConnectionRefusedError(f"no Unix socket at {address}")
+                deadline = time.monotonic() + 2.0
+                while True:
+                    try:
+                        self._pipe = open(pipe, "r+b", buffering=0)
+                        return
+                    except OSError:
+                        if time.monotonic() > deadline:
+                            raise
+                        time.sleep(0.02)
+
+            def sendall(self, data, flags=0):
+                self._pipe.write(bytes(data))
+
+            def send(self, data, flags=0):
+                return self._pipe.write(bytes(data))
+
+            def recv(self, size, flags=0):
+                try:
+                    return self._pipe.read(size) or b""
+                except (BrokenPipeError, OSError):
+                    return b""
+
+            def makefile(self, mode="r", buffering=None, encoding=None, errors=None, newline=None):
+                import io
+
+                raw = self._pipe
+                if "b" in mode:
+                    return io.BufferedReader(raw) if "r" in mode else io.BufferedWriter(raw)
+                return io.TextIOWrapper(io.BufferedReader(raw), encoding=encoding or "utf-8", errors=errors, newline=newline)
+
+            def settimeout(self, value):
+                pass
+
+            def setblocking(self, flag):
+                pass
+
+            def close(self):
+                if self._pipe is not None:
+                    self._pipe.close()
+                    self._pipe = None
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                self.close()
+
+        _socket_class = socket.socket
+
+        class _Socket(_socket_class):
+            def __new__(cls, family=-1, type=-1, proto=-1, fileno=None):
+                if family == socket.AF_UNIX:
+                    return _UnixSocket(family, type, proto, fileno)
+                return super().__new__(cls, family, type, proto, fileno)
+
+        socket.socket = _Socket

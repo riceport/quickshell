@@ -67,7 +67,7 @@ int run(QGuiApplication& app) {
 	const QCommandLineOption target(u"w"_s, u"Monitor name or 'region'."_s, u"target"_s);
 	const QCommandLineOption region(u"region"_s, u"Logical bounds WIDTHxHEIGHT+X+Y."_s, u"bounds"_s);
 	const QCommandLineOption fps(u"f"_s, u"Recording frame rate."_s, u"fps"_s, u"30"_s);
-	const QCommandLineOption audio(u"a"_s, u"Record audio from default_output."_s, u"device"_s);
+	const QCommandLineOption audio(u"a"_s, u"Record default_output and/or default_input, joined with |."_s, u"device"_s);
 	const QCommandLineOption file(u"o"_s, u"Record to this MP4 file."_s, u"file"_s);
 	const QCommandLineOption stopWith(u"stop-with"_s, u"Stop and save when this process ends."_s, u"pid"_s);
 	parser.addOptions({target, region, fps, audio, file, stopWith});
@@ -85,8 +85,13 @@ int run(QGuiApplication& app) {
 	bool validFps = false;
 	request.fps = parser.value(fps).toInt(&validFps);
 	if (!validFps || request.fps <= 0 || request.fps > 1000) return fail(u"invalid frame rate"_s);
-	if (parser.isSet(audio) && parser.value(audio) != u"default_output") return fail(u"only default_output audio is supported"_s);
-	request.systemAudio = parser.isSet(audio);
+	for (const auto& device: parser.values(audio)) {
+		for (const auto& part: device.split(u'|', Qt::SkipEmptyParts)) {
+			if (part == u"default_output") request.systemAudio = true;
+			else if (part == u"default_input") request.microphone = true;
+			else return fail(u"only default_output and default_input audio are supported"_s);
+		}
+	}
 	const QFileInfo output(parser.value(file));
 	if (output.suffix().compare(u"mp4"_s, Qt::CaseInsensitive) != 0) return fail(u"output must be an MP4 file"_s);
 	request.path = output.absoluteFilePath();
@@ -124,6 +129,9 @@ int run(QGuiApplication& app) {
 	QObject::connect(recorder, &Controller::failed, &app, [&app](const QString& reason) { app.exit(fail(reason)); });
 	QObject::connect(recorder, &Controller::soundUnavailable, &app, [](const QString& reason) {
 		std::fprintf(stderr, "gpu-screen-recorder: system audio unavailable: %s\n", qPrintable(reason));
+	});
+	QObject::connect(recorder, &Controller::microphoneUnavailable, &app, [](const QString& reason, bool) {
+		std::fprintf(stderr, "gpu-screen-recorder: microphone unavailable: %s\n", qPrintable(reason));
 	});
 	QString error;
 	if (!recorder->start(request, &error)) return fail(error);

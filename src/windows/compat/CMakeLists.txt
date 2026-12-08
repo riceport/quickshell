@@ -57,6 +57,13 @@ target_compile_features(wf-recorder PRIVATE cxx_std_20)
 target_compile_definitions(wf-recorder PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 install(TARGETS wf-recorder RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
+add_executable(pactl pactl.cpp)
+set_target_properties(pactl PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+target_compile_features(pactl PRIVATE cxx_std_20)
+target_compile_definitions(pactl PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_link_libraries(pactl PRIVATE ole32)
+install(TARGETS pactl RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+
 qt_add_executable(slurp slurp.cpp)
 set_target_properties(slurp PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 target_compile_features(slurp PRIVATE cxx_std_20)

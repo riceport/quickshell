@@ -2,7 +2,9 @@
 
 #include <cstdio>
 #include <cwchar>
+#include <fstream>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -13,9 +15,46 @@ struct Options {
 	std::wstring output;
 	std::wstring geometry;
 	std::wstring framerate;
+	std::wstring audioSource;
 	bool audio = false;
 	bool overwrite = false;
 };
+
+struct AudioChoice {
+	bool output = false;
+	bool input = false;
+};
+
+void addSource(const std::wstring& source, AudioChoice& choice, int depth) {
+	if (source.empty() || source == L"default_output.monitor" || source == L"default_output") {
+		choice.output = true;
+		return;
+	}
+	if (source == L"default_input") {
+		choice.input = true;
+		return;
+	}
+	if (depth > 2 || !source.ends_with(L".monitor")) return;
+	const auto sink = source.substr(0, source.size() - 8);
+	wchar_t directory[MAX_PATH] {};
+	GetTempPathW(MAX_PATH, directory);
+	std::wifstream file(std::wstring(directory) + L"riceport-pactl-modules.txt");
+	std::wstring line;
+	while (std::getline(file, line)) {
+		std::wistringstream fields(line);
+		std::wstring id, type, moduleSink, moduleSource;
+		if (fields >> id >> type >> moduleSink >> moduleSource && type == L"module-loopback" && moduleSink == sink)
+			addSource(moduleSource, choice, depth + 1);
+	}
+}
+
+std::wstring audioFlag(const Options& options) {
+	AudioChoice choice;
+	addSource(options.audioSource, choice, 0);
+	if (choice.output && choice.input) return L"default_output|default_input";
+	if (choice.input) return L"default_input";
+	return L"default_output";
+}
 
 int fail(const wchar_t* message, const std::wstring& detail = {}) {
 	std::fwprintf(stderr, L"wf-recorder: %ls%ls\n", message, detail.c_str());
@@ -91,6 +130,7 @@ std::optional<Options> parse(int argc, wchar_t** argv) {
 			argument.resize(equals);
 		} else if (argument == L"--audio" || argument == L"-a" || argument.starts_with(L"-a")) {
 			options.audio = true;
+			if (argument.starts_with(L"-a") && argument.size() > 2) options.audioSource = argument.substr(2);
 			continue;
 		} else if (takesValue(argument)) {
 			if (i + 1 >= argc) {
@@ -103,8 +143,10 @@ std::optional<Options> parse(int argc, wchar_t** argv) {
 		else if (argument == L"-o" || argument == L"--output") options.output = value;
 		else if (argument == L"-g" || argument == L"--geometry") options.geometry = value;
 		else if (argument == L"-r" || argument == L"--framerate") options.framerate = value;
-		else if (argument == L"--audio" || argument == L"-a") options.audio = true;
-		else if (argument == L"-y" || argument == L"--overwrite") options.overwrite = true;
+		else if (argument == L"--audio" || argument == L"-a") {
+			options.audio = true;
+			options.audioSource = value;
+		} else if (argument == L"-y" || argument == L"--overwrite") options.overwrite = true;
 	}
 	return options;
 }
@@ -173,7 +215,7 @@ int wmain(int argc, wchar_t** argv) {
 		return fail(L"expected --geometry or --output");
 	}
 	if (!options->framerate.empty()) command += L" -f " + quoted(options->framerate);
-	if (options->audio) command += L" -a default_output";
+	if (options->audio) command += L" -a " + quoted(audioFlag(*options));
 	command += L" -o " + quoted(file) + L" -stop-with " + std::to_wstring(GetCurrentProcessId());
 
 	PROCESS_INFORMATION process {};

@@ -68,17 +68,34 @@ GUID overlayGuidFromProfile(PowerProfile::Enum profile) {
 	}
 }
 
-void CALLBACK effectiveModeChanged(EFFECTIVE_POWER_MODE /*mode*/, void* context) {
-	auto* self = static_cast<PowerProfilesQml*>(context);
+PowerProfile::Enum activePlan() {
+	GUID* scheme = nullptr;
+	if (PowerGetActiveScheme(nullptr, &scheme) != ERROR_SUCCESS) return PowerProfile::Unknown;
+	const auto profile = profileFromPlanGuid(*scheme);
+	LocalFree(scheme);
+	return profile;
+}
+
+PowerProfile::Enum currentProfile() {
+	const auto plan = activePlan();
+	if (plan == PowerProfile::PowerSaver || plan == PowerProfile::Performance) return plan;
 	const auto& api = OverlaySchemeApi::instance();
 	GUID guid {};
-	if (api.get == nullptr || api.get(&guid) != ERROR_SUCCESS) return;
+	if (api.get == nullptr || api.get(&guid) != ERROR_SUCCESS) return PowerProfile::Balanced;
+	return profileFromOverlayGuid(guid);
+}
+
+void postCurrentProfile(PowerProfilesQml* self) {
 	QMetaObject::invokeMethod(
 	    self,
 	    "applyOverlayProfile",
 	    Qt::QueuedConnection,
-	    Q_ARG(int, static_cast<int>(profileFromOverlayGuid(guid)))
+	    Q_ARG(int, static_cast<int>(currentProfile()))
 	);
+}
+
+void CALLBACK effectiveModeChanged(EFFECTIVE_POWER_MODE /*mode*/, void* context) {
+	postCurrentProfile(static_cast<PowerProfilesQml*>(context));
 }
 
 } // namespace
@@ -151,11 +168,9 @@ PowerProfilesQml::~PowerProfilesQml() {
 
 ULONG CALLBACK PowerProfilesQml::activePlanChanged(void* context, ULONG /*type*/, void* /*setting*/) {
 	auto* self = static_cast<PowerProfilesQml*>(context);
-	GUID* scheme = nullptr;
-	if (PowerGetActiveScheme(nullptr, &scheme) != ERROR_SUCCESS) return ERROR_SUCCESS;
-	const auto profile = profileFromPlanGuid(*scheme);
-	LocalFree(scheme);
+	const auto profile = activePlan();
 	QMetaObject::invokeMethod(self, [self, profile]() { self->bActivePlanProfile = profile; }, Qt::QueuedConnection);
+	postCurrentProfile(self);
 	return ERROR_SUCCESS;
 }
 
@@ -191,23 +206,7 @@ bool PowerProfilesQml::cyclePowerPlan() {
 	return this->refreshActivePlan() && this->bActivePlanProfile == profileFromPlanGuid(nextScheme);
 }
 
-void PowerProfilesQml::refresh() {
-	const auto& api = OverlaySchemeApi::instance();
-	if (api.get == nullptr) {
-		qCWarning(logPowerProfiles) << "PowerGetEffectiveOverlayScheme is not available";
-		return;
-	}
-
-	GUID activeGuid {};
-	auto status = api.get(&activeGuid);
-
-	if (status != ERROR_SUCCESS) {
-		qCWarning(logPowerProfiles) << "PowerGetEffectiveOverlayScheme failed:" << status;
-		return;
-	}
-
-	this->bProfile = profileFromOverlayGuid(activeGuid);
-}
+void PowerProfilesQml::refresh() { this->bProfile = currentProfile(); }
 
 void PowerProfilesQml::setProfile(PowerProfile::Enum profile) {
 	if (profile < PowerProfile::PowerSaver || profile > PowerProfile::Performance) {
@@ -219,6 +218,14 @@ void PowerProfilesQml::setProfile(PowerProfile::Enum profile) {
 	if (api.set == nullptr) {
 		qCWarning(logPowerProfiles) << "PowerSetActiveOverlayScheme is not available";
 		return;
+	}
+
+	if (activePlan() != PowerProfile::Balanced) {
+		const auto planStatus = PowerSetActiveScheme(nullptr, &GUID_TYPICAL_POWER_SAVINGS);
+		if (planStatus != ERROR_SUCCESS) {
+			qCWarning(logPowerProfiles) << "PowerSetActiveScheme failed:" << planStatus;
+			return;
+		}
 	}
 
 	auto guid = overlayGuidFromProfile(profile);

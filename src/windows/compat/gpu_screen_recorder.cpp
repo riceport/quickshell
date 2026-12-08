@@ -69,7 +69,8 @@ int run(QGuiApplication& app) {
 	const QCommandLineOption fps(u"f"_s, u"Recording frame rate."_s, u"fps"_s, u"30"_s);
 	const QCommandLineOption audio(u"a"_s, u"Record audio from default_output."_s, u"device"_s);
 	const QCommandLineOption file(u"o"_s, u"Record to this MP4 file."_s, u"file"_s);
-	parser.addOptions({target, region, fps, audio, file});
+	const QCommandLineOption stopWith(u"stop-with"_s, u"Stop and save when this process ends."_s, u"pid"_s);
+	parser.addOptions({target, region, fps, audio, file, stopWith});
 	parser.process(app);
 	if (!parser.positionalArguments().isEmpty()) return fail(u"unexpected positional argument"_s);
 	if (parser.value(target).isEmpty() || parser.value(file).isEmpty()) return fail(u"-w and -o are required"_s);
@@ -104,6 +105,21 @@ int run(QGuiApplication& app) {
 		onStop.setEnabled(false);
 		recorder->stop();
 	});
+	Handle watched(nullptr, CloseHandle);
+	if (parser.isSet(stopWith)) {
+		bool validPid = false;
+		const auto pid = parser.value(stopWith).toULong(&validPid);
+		watched.reset(validPid ? OpenProcess(SYNCHRONIZE, FALSE, pid) : nullptr);
+		if (!watched) return fail(u"cannot watch process "_s + parser.value(stopWith));
+	}
+	std::unique_ptr<QWinEventNotifier> onOwnerExit;
+	if (watched) {
+		onOwnerExit = std::make_unique<QWinEventNotifier>(watched.get());
+		QObject::connect(onOwnerExit.get(), &QWinEventNotifier::activated, recorder, [&] {
+			onOwnerExit->setEnabled(false);
+			recorder->stop();
+		});
+	}
 	QObject::connect(recorder, &Controller::finished, &app, [&] { app.exit(0); });
 	QObject::connect(recorder, &Controller::failed, &app, [&app](const QString& reason) { app.exit(fail(reason)); });
 	QObject::connect(recorder, &Controller::soundUnavailable, &app, [](const QString& reason) {
@@ -123,6 +139,7 @@ int main(int argc, char** argv) {
 		if (!event) return 1;
 		return !stopping || SetEvent(event.get()) ? 0 : 1;
 	}
+	qunsetenv("QT_QPA_PLATFORMTHEME");
 	QGuiApplication app(argc, argv);
 	return run(app);
 }

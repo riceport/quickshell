@@ -87,23 +87,32 @@ if os.name == "nt":
             if hasattr(ntpath, _name):
                 setattr(ntpath, _name, _first(getattr(ntpath, _name)))
 
-        import shutil
-        import subprocess
+        def _which(program, search):
+            extensions = [""] if ntpath.splitext(program)[1] else os.environ.get("PATHEXT", ".EXE").split(os.pathsep)
+            for directory in (search or "").split(os.pathsep):
+                if not directory:
+                    continue
+                for extension in extensions:
+                    candidate = ntpath.join(directory, program + extension)
+                    if ntpath.isfile(candidate):
+                        return candidate
+            return None
 
-        _popen_init = subprocess.Popen.__init__
+        def _patch_subprocess(subprocess):
+            popen_init = subprocess.Popen.__init__
 
-        def _popen(self, args, *rest, **kwargs):
-            if not kwargs.get("shell") and kwargs.get("executable") is None and isinstance(args, (list, tuple)) and args:
-                program = os.fspath(args[0]) if not isinstance(args[0], bytes) else os.fsdecode(args[0])
-                if "/" not in program and "\\" not in program:
-                    env = kwargs.get("env")
-                    search = (env if env is not None else os.environ).get("PATH", os.environ.get("PATH"))
-                    found = shutil.which(program, path=search)
-                    if found:
-                        args = [found, *args[1:]]
-            return _popen_init(self, args, *rest, **kwargs)
+            def _popen(self, args, *rest, **kwargs):
+                if not kwargs.get("shell") and kwargs.get("executable") is None and isinstance(args, (list, tuple)) and args:
+                    program = os.fspath(args[0]) if not isinstance(args[0], bytes) else os.fsdecode(args[0])
+                    if "/" not in program and "\\" not in program:
+                        env = kwargs.get("env")
+                        search = (env if env is not None else os.environ).get("PATH", os.environ.get("PATH"))
+                        found = _which(program, search)
+                        if found:
+                            args = [found, *args[1:]]
+                return popen_init(self, args, *rest, **kwargs)
 
-        subprocess.Popen.__init__ = _popen
+            subprocess.Popen.__init__ = _popen
 
         _home = os.environ.get("HOME", "")
         _expanduser = ntpath.expanduser
@@ -117,13 +126,9 @@ if os.name == "nt":
 
         ntpath.expanduser = _linux_expanduser
 
-        import ctypes
-        import socket
-
-        if not hasattr(socket, "AF_UNIX"):
-            socket.AF_UNIX = 1
-
         def _hypr_pipe(path):
+            import ctypes
+
             text = os.fsdecode(os.fspath(path)).replace("\\", "/")
             if text.endswith("/.socket2.sock"):
                 suffix = ".socket2"
@@ -141,7 +146,7 @@ if os.name == "nt":
             raise FileNotFoundError(f"riceport-wm is not running ({text})")
 
         class _UnixSocket:
-            def __init__(self, family=socket.AF_UNIX, type=socket.SOCK_STREAM, proto=0, fileno=None):
+            def __init__(self, family=1, type=1, proto=0, fileno=None):
                 self.family = family
                 self.type = type
                 self._pipe = None
@@ -197,12 +202,47 @@ if os.name == "nt":
             def __exit__(self, *exc):
                 self.close()
 
-        _socket_class = socket.socket
+        def _patch_socket(socket):
+            if not hasattr(socket, "AF_UNIX"):
+                socket.AF_UNIX = 1
 
-        class _Socket(_socket_class):
-            def __new__(cls, family=-1, type=-1, proto=-1, fileno=None):
-                if family == socket.AF_UNIX:
-                    return _UnixSocket(family, type, proto, fileno)
-                return super().__new__(cls, family, type, proto, fileno)
+            class _Socket(socket.socket):
+                def __new__(cls, family=-1, type=-1, proto=-1, fileno=None):
+                    if family == socket.AF_UNIX:
+                        return _UnixSocket(family, type, proto, fileno)
+                    return super().__new__(cls, family, type, proto, fileno)
 
-        socket.socket = _Socket
+            socket.socket = _Socket
+
+        import sys
+
+        _patches = {"subprocess": _patch_subprocess, "socket": _patch_socket}
+
+        class _PatchOnImport:
+            @staticmethod
+            def find_spec(name, path=None, target=None):
+                patch = _patches.get(name)
+                if patch is None:
+                    return None
+                for finder in sys.meta_path:
+                    if finder is _PatchOnImport or not hasattr(finder, "find_spec"):
+                        continue
+                    spec = finder.find_spec(name, path, target)
+                    if spec is None or spec.loader is None:
+                        continue
+                    if isinstance(spec.loader, type):
+                        return None
+                    exec_module = spec.loader.exec_module
+
+                    def _exec(module, exec_module=exec_module, patch=patch):
+                        exec_module(module)
+                        patch(module)
+
+                    spec.loader.exec_module = _exec
+                    return spec
+                return None
+
+        for _name, _patch in _patches.items():
+            if _name in sys.modules:
+                _patch(sys.modules[_name])
+        sys.meta_path.insert(0, _PatchOnImport)

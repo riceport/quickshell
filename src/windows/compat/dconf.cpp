@@ -72,6 +72,30 @@ bool reset(std::wstring_view key) {
 
 bool validKey(std::wstring_view key) { return key.size() > 1 && key.front() == L'/' && key.back() != L'/'; }
 
+std::wstring forwardSlashes(std::wstring path) {
+	for (auto& c: path) {
+		if (c == L'\\') c = L'/';
+	}
+	return path;
+}
+
+std::wstring keyArgument(const wchar_t* argument) {
+	auto key = forwardSlashes(argument);
+	if (key.starts_with(L'/')) return key;
+	wchar_t buffer[MAX_PATH];
+	const auto size = GetEnvironmentVariableW(L"RICEPORT_ROOT", buffer, MAX_PATH);
+	if (size == 0 || size >= MAX_PATH) return key;
+	auto root = forwardSlashes(std::wstring(buffer, size));
+	while (root.ends_with(L'/')) root.pop_back();
+	const auto length = static_cast<int>(root.size());
+	if (key.size() > root.size() && key[root.size()] == L'/'
+	    && CompareStringOrdinal(key.data(), length, root.data(), length, TRUE) == CSTR_EQUAL)
+	{
+		return key.substr(root.size());
+	}
+	return key;
+}
+
 }
 
 int wmain(int argc, wchar_t** argv) {
@@ -80,9 +104,10 @@ int wmain(int argc, wchar_t** argv) {
 		return 1;
 	}
 	const std::wstring_view command = argv[1];
-	if (command == L"read" && argc == 3 && validKey(argv[2])) return read(argv[2]) ? 0 : 1;
-	if (command == L"write" && argc == 4 && validKey(argv[2])) return write(argv[2], argv[3]) ? 0 : 1;
-	if (command == L"reset" && argc >= 3) return reset(argv[argc - 1]) ? 0 : 1;
+	const auto key = argc >= 3 ? keyArgument(command == L"reset" ? argv[argc - 1] : argv[2]) : std::wstring();
+	if (command == L"read" && argc == 3 && validKey(key)) return read(key) ? 0 : 1;
+	if (command == L"write" && argc == 4 && validKey(key)) return write(key, argv[3]) ? 0 : 1;
+	if (command == L"reset" && argc >= 3) return reset(key) ? 0 : 1;
 	if (command == L"help" || command == L"--help") {
 		std::puts("Usage: dconf read KEY | write KEY VALUE | reset KEY");
 		return 0;

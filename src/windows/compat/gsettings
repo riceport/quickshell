@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+key="/org/gnome/desktop/interface/color-scheme"
+if [[ "$2" == "org.gnome.desktop.interface" && "$3" == "color-scheme" ]]; then
+    case "$1" in
+        get)
+            [[ $# -eq 3 ]] && MSYS2_ARG_CONV_EXCL='*' exec dconf read "$key"
+            ;;
+        set)
+            if [[ $# -eq 4 ]]; then
+                value="$4"
+                [[ "$value" == \'*\' ]] || value="'$value'"
+                gsettings.exe "$@" || exit
+                MSYS2_ARG_CONV_EXCL='*' exec dconf write "$key" "$value"
+            fi
+            ;;
+        reset)
+            if [[ $# -eq 3 ]]; then
+                gsettings.exe "$@" || exit
+                MSYS2_ARG_CONV_EXCL='*' exec dconf write "$key" "'default'"
+            fi
+            ;;
+    esac
+fi
+exec gsettings.exe "$@"

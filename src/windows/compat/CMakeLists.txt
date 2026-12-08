@@ -116,6 +116,7 @@ foreach(alias IN LISTS RICEPORT_APP_ALIASES)
 endforeach()
 
 configure_file(matugen "${CMAKE_BINARY_DIR}/matugen" @ONLY NEWLINE_STYLE UNIX)
+configure_file(gsettings "${CMAKE_BINARY_DIR}/gsettings" @ONLY NEWLINE_STYLE UNIX)
 
 qt_add_executable(cliphist clipboard_cli.cpp)
 set_target_properties(cliphist PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")

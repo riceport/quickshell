@@ -64,6 +64,12 @@ target_compile_definitions(pactl PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NO
 target_link_libraries(pactl PRIVATE ole32)
 install(TARGETS pactl RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
+qt_add_executable(hyprpicker hyprpicker.cpp ../capture.cpp ../capture.hpp)
+set_target_properties(hyprpicker PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+target_compile_features(hyprpicker PRIVATE cxx_std_20)
+target_link_libraries(hyprpicker PRIVATE Qt::Widgets Riceport::WindowPlatform d3d11 dxgi windowsapp runtimeobject)
+install(TARGETS hyprpicker RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+
 qt_add_executable(slurp slurp.cpp)
 set_target_properties(slurp PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 target_compile_features(slurp PRIVATE cxx_std_20)

@@ -22,6 +22,7 @@ enum class Role {
 	Files,
 	Browser,
 	TextEditor,
+	SystemMonitor,
 };
 
 std::wstring baseName(std::wstring name) {
@@ -40,11 +41,14 @@ Role roleFor(const std::wstring& name) {
 	                               L"opera", L"vivaldi", L"vivaldi-stable", L"librewolf", L"floorp", L"waterfox"};
 	constexpr std::array editors {L"kate", L"kwrite", L"gnome-text-editor", L"gedit", L"mousepad", L"xed", L"pluma",
 	                              L"featherpad", L"leafpad", L"l3afpad"};
+	constexpr std::array monitors {L"plasma-systemmonitor", L"gnome-system-monitor", L"ksysguard", L"missioncenter",
+	                               L"resources", L"lxtask", L"xfce4-taskmanager"};
 	const auto in = [&name](const auto& list) { return std::ranges::find(list, name) != list.end(); };
 	if (in(terminals)) return Role::Terminal;
 	if (in(files)) return Role::Files;
 	if (in(browsers)) return Role::Browser;
 	if (in(editors)) return Role::TextEditor;
+	if (in(monitors)) return Role::SystemMonitor;
 	return Role::Unknown;
 }
 
@@ -263,6 +267,7 @@ int wmain(int argc, wchar_t** argv) {
 	case Role::Files: launched = files(targets); break;
 	case Role::Browser: launched = browser(targets); break;
 	case Role::TextEditor: launched = textEditor(targets); break;
+	case Role::SystemMonitor: launched = open(L"taskmgr.exe"); break;
 	case Role::Unknown:
 		if (startApp(name)) return 0;
 		std::fputs("riceport: this program has no Windows counterpart\n", stderr);

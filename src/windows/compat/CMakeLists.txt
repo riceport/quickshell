@@ -57,6 +57,17 @@ target_compile_features(wf-recorder PRIVATE cxx_std_20)
 target_compile_definitions(wf-recorder PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 install(TARGETS wf-recorder RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
+add_executable(riceport-session session.cpp)
+set_target_properties(riceport-session PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+target_compile_features(riceport-session PRIVATE cxx_std_20)
+target_compile_definitions(riceport-session PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_link_libraries(riceport-session PRIVATE advapi32 powrprof shell32 user32)
+foreach(tool systemctl loginctl reboot poweroff Hyprland)
+	add_custom_command(TARGET riceport-session POST_BUILD
+		COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:riceport-session>" "${CMAKE_BINARY_DIR}/${tool}.exe"
+	)
+endforeach()
+
 add_executable(pactl pactl.cpp)
 set_target_properties(pactl PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 target_compile_features(pactl PRIVATE cxx_std_20)
@@ -83,6 +94,7 @@ set(RICEPORT_APP_ALIASES
 	google-chrome-stable google-chrome zen-browser firefox firefox-esr brave brave-browser chromium chromium-browser
 	microsoft-edge-stable opera vivaldi vivaldi-stable librewolf floorp waterfox
 	kate kwrite gnome-text-editor gedit mousepad xed pluma featherpad leafpad l3afpad
+	plasma-systemmonitor gnome-system-monitor ksysguard missioncenter resources lxtask xfce4-taskmanager
 	discord spotify todoist whatsapp feishin obsidian steam telegram-desktop
 )
 add_executable(riceport-app-alias app_alias.cpp)

@@ -86,3 +86,21 @@ if os.name == "nt":
                       "getsize", "getmtime", "getatime", "getctime"):
             if hasattr(ntpath, _name):
                 setattr(ntpath, _name, _first(getattr(ntpath, _name)))
+
+        import shutil
+        import subprocess
+
+        _popen_init = subprocess.Popen.__init__
+
+        def _popen(self, args, *rest, **kwargs):
+            if not kwargs.get("shell") and kwargs.get("executable") is None and isinstance(args, (list, tuple)) and args:
+                program = os.fspath(args[0]) if not isinstance(args[0], bytes) else os.fsdecode(args[0])
+                if "/" not in program and "\\" not in program:
+                    env = kwargs.get("env")
+                    search = (env if env is not None else os.environ).get("PATH", os.environ.get("PATH"))
+                    found = shutil.which(program, path=search)
+                    if found:
+                        args = [found, *args[1:]]
+            return _popen_init(self, args, *rest, **kwargs)
+
+        subprocess.Popen.__init__ = _popen

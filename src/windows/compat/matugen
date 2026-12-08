@@ -6,7 +6,14 @@ for option in "$@"; do
     esac
 done
 config="${XDG_CONFIG_HOME:-$HOME/.config}/matugen/config.toml"
-if [[ -f "$config" ]]; then
-    exec matugen.exe --config "$config" "$@"
+if [[ ! -f "$config" ]]; then
+    exec matugen.exe "$@"
 fi
-exec matugen.exe "$@"
+home="$(cygpath -m "$HOME")"
+resolved="$(mktemp "$(dirname "$config")/.config.XXXXXX.toml")" || exec matugen.exe --config "$config" "$@"
+content="$(<"$config")"
+printf '%s\n' "${content//"~/"/"$home/"}" > "$resolved"
+matugen.exe --config "$resolved" "$@"
+status=$?
+rm -f "$resolved"
+exit $status

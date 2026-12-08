@@ -68,6 +68,13 @@ foreach(tool systemctl loginctl reboot poweroff Hyprland)
 	)
 endforeach()
 
+add_executable(wpctl wpctl.cpp)
+set_target_properties(wpctl PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+target_compile_features(wpctl PRIVATE cxx_std_20)
+target_compile_definitions(wpctl PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_link_libraries(wpctl PRIVATE ole32)
+install(TARGETS wpctl RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+
 add_executable(pactl pactl.cpp)
 set_target_properties(pactl PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 target_compile_features(pactl PRIVATE cxx_std_20)

@@ -31,14 +31,10 @@ qt_add_library(quickshell-windows STATIC
 	blur_shapes.cpp
 	hotkeys.cpp
 	focus_grab.cpp
-	tiling_qml.cpp
-	window_manager_qml.cpp
 	screen_zoom.cpp
 	cursor_image.cpp
 	system_swipe.cpp
-	touchpad_gestures.cpp
 	native_corners.cpp
-	super_drag_qml.cpp
 	taskbar.cpp
 	capture.cpp
 	desktop_host.cpp
@@ -52,11 +48,6 @@ qt_add_library(quickshell-windows STATIC
 	system/browser_policies.cpp
 	system/terminal_theme.cpp
 	system/registry_util.cpp
-	image/image_tools.cpp
-	image/image_tools_backend.cpp
-	image/image_tools_worker.cpp
-	image/region_finder.cpp
-	image/thumbnailer.cpp
 	recorder/recording.cpp
 	recorder/region_capture.cpp
 	recorder/mp4_writer.cpp

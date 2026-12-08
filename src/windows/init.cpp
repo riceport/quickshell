@@ -26,6 +26,7 @@
 #include "desktopentry_backend.hpp"
 #include "input_mask.hpp"
 #include "linux_standardpaths.hpp"
+#include "plugin_paths.hpp"
 #include "system/terminal_theme.hpp"
 #include "wm_mirror.hpp"
 #include "wm_provider.hpp"
@@ -186,6 +187,7 @@ class WindowsPlugin: public QsEnginePlugin {
 		qs::windows::installShellBridge();
 		if (riceport::runtime::isLinuxShell()) {
 			riceport::runtime::installFileEngine();
+			qs::windows::redirectDotPluginPaths();
 			qs::windows::startTerminalTheme();
 			for (const auto* name: {"HYPRLAND_INSTANCE_SIGNATURE", "XDG_RUNTIME_DIR"}) {
 				if (qEnvironmentVariableIsSet(name)) continue;

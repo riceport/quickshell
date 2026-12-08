@@ -87,6 +87,7 @@ int softwareBrightness(const QStringList& args) {
 
 int main(int argc, char** argv) {
 	if (!qEnvironmentVariable("QT_QPA_PLATFORM").startsWith(QStringLiteral("windows"))) qunsetenv("QT_QPA_PLATFORM");
+	qunsetenv("QT_QPA_PLATFORMTHEME");
 	QGuiApplication app(argc, argv);
 	_setmode(_fileno(stdout), _O_BINARY);
 	if (QCoreApplication::applicationName().compare(QStringLiteral("brightnessctl"), Qt::CaseInsensitive) == 0) {

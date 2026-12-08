@@ -451,6 +451,7 @@ int paste(const QStringList& args) {
 
 int main(int argc, char** argv) {
 	if (!qEnvironmentVariable("QT_QPA_PLATFORM").startsWith(QStringLiteral("windows"))) qunsetenv("QT_QPA_PLATFORM");
+	qunsetenv("QT_QPA_PLATFORMTHEME");
 	_setmode(_fileno(stdin), _O_BINARY);
 	_setmode(_fileno(stdout), _O_BINARY);
 	wchar_t path[32768] {};

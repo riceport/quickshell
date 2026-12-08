@@ -131,6 +131,7 @@ int run() {
 }
 
 int main(int argc, char** argv) {
+	qunsetenv("QT_QPA_PLATFORMTHEME");
 	QGuiApplication app(argc, argv);
 	QTimer::singleShot(0, &app, [&app] { app.exit(run()); });
 	return app.exec();

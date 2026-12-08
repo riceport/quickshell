@@ -120,6 +120,7 @@ QString formatSelection(QStringView format, const QRect& rect) {
 }
 
 int main(int argc, char** argv) {
+	qunsetenv("QT_QPA_PLATFORMTHEME");
 	QApplication app(argc, argv);
 	QCommandLineParser parser;
 	parser.setApplicationDescription(u"Select a screen region."_s);

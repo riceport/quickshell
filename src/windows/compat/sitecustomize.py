@@ -22,3 +22,67 @@ if os.name == "nt":
 
     os.replace = _retrying(_replace)
     os.rename = _retrying(_rename)
+
+    _root = os.environ.get("RICEPORT_ROOT", "").replace("\\", "/").rstrip("/")
+    if _root:
+        import builtins
+        import io
+        import ntpath
+
+        _linux_dirs = frozenset(
+            ("bin", "dev", "etc", "home", "lib", "mnt", "opt", "proc", "root", "run", "sbin", "srv", "sys", "tmp", "usr", "var")
+        )
+
+        def _linux_text(path):
+            if len(path) < 2 or path[0] not in "/\\" or path[1] in "/\\":
+                return None
+            rest = path[1:].replace("\\", "/")
+            first = rest.split("/", 1)[0]
+            if first in _linux_dirs:
+                return _root + "/" + rest
+            if len(first) == 1 and first.isalpha():
+                return first.upper() + ":/" + rest[2:] if len(rest) > 1 else first.upper() + ":/"
+            return None
+
+        def _native(path):
+            if isinstance(path, int):
+                return path
+            try:
+                raw = os.fspath(path)
+            except TypeError:
+                return path
+            if isinstance(raw, bytes):
+                mapped = _linux_text(os.fsdecode(raw))
+                return os.fsencode(mapped) if mapped is not None else path
+            mapped = _linux_text(raw)
+            return mapped if mapped is not None else path
+
+        def _first(call):
+            def wrapper(path, *args, **kwargs):
+                return call(_native(path), *args, **kwargs)
+
+            wrapper.__name__ = getattr(call, "__name__", "wrapper")
+            wrapper.__doc__ = getattr(call, "__doc__", None)
+            return wrapper
+
+        def _two(call):
+            def wrapper(src, dst, *args, **kwargs):
+                return call(_native(src), _native(dst), *args, **kwargs)
+
+            wrapper.__name__ = getattr(call, "__name__", "wrapper")
+            wrapper.__doc__ = getattr(call, "__doc__", None)
+            return wrapper
+
+        builtins.open = _first(builtins.open)
+        io.open = builtins.open
+        for _name in ("stat", "lstat", "mkdir", "listdir", "scandir", "remove", "unlink", "rmdir", "access",
+                      "chmod", "utime", "readlink", "open", "chdir", "startfile"):
+            if hasattr(os, _name):
+                setattr(os, _name, _first(getattr(os, _name)))
+        for _name in ("rename", "replace", "symlink", "link"):
+            if hasattr(os, _name):
+                setattr(os, _name, _two(getattr(os, _name)))
+        for _name in ("exists", "lexists", "isdir", "isfile", "islink", "isjunction", "abspath", "realpath",
+                      "getsize", "getmtime", "getatime", "getctime"):
+            if hasattr(ntpath, _name):
+                setattr(ntpath, _name, _first(getattr(ntpath, _name)))

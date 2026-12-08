@@ -43,65 +43,25 @@ qt_add_library(quickshell-windows STATIC
 	capture.cpp
 	desktop_host.cpp
 	desktop_drop.cpp
-	video_wallpaper.cpp
 	desktopentry_backend.cpp
 	appicon.cpp
 	system/session.cpp
-	system/system_stats.cpp
-	system/system_monitor.cpp
-	system/brightness.cpp
 	system/keyboard.cpp
-	system/clipboard.cpp
-	system/credentials.cpp
 	system/input.cpp
-	system/input_settings.cpp
-	system/night_light.cpp
 	system/gamma.cpp
-	system/screenshot.cpp
-	system/screenshot_jobs.cpp
-	system/notification_settings.cpp
-	system/account_age.cpp
-	system/idle_power.cpp
-	system/time_zones.cpp
-	system/network.cpp
-	system/network_wifi.cpp
-	system/network_wifi_item.cpp
-	system/network_connectivity.cpp
-	system/wallpaper.cpp
-	system/fs_utils.cpp
-	system/equalizer_apo.cpp
-	system/file_index.cpp
-	system/terminal_colors.cpp
 	system/browser_policies.cpp
 	system/terminal_theme.cpp
-	system/terminal_colors_math.cpp
 	system/registry_util.cpp
-	system/shell_link.cpp
-	system/webapps.cpp
-	system/autostart.cpp
-	system/app_actions.cpp
-	system/window_frame.cpp
-	system/calendar_ics.cpp
-	system/calendar_events.cpp
-	system/displays.cpp
-	system/vpn_connections.cpp
 	image/image_tools.cpp
 	image/image_tools_backend.cpp
 	image/image_tools_worker.cpp
 	image/region_finder.cpp
 	image/thumbnailer.cpp
-	system/ocr.cpp
-	system/ocr_backend.cpp
-	system/ocr_worker.cpp
-	system/screen_recorder.cpp
 	recorder/recording.cpp
 	recorder/region_capture.cpp
 	recorder/mp4_writer.cpp
 	recorder/audio_capture.cpp
 	recorder/audio_dsp.cpp
-	system/audio_visualizer.cpp
-	visualizer/spectrum.cpp
-	visualizer/loopback_source.cpp
 )
 
 qt_add_qml_module(quickshell-windows
@@ -119,7 +79,6 @@ qt_add_resources(quickshell-windows "windows-panel-effects"
 	FILES shaders/panel_effect.frag.qsb
 )
 
-configure_file(system/autostart_config.hpp.in "${CMAKE_CURRENT_BINARY_DIR}/autostart_config.hpp" @ONLY)
 
 target_include_directories(quickshell-windows PRIVATE
 	${CMAKE_CURRENT_SOURCE_DIR}/system

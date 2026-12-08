@@ -29,20 +29,4 @@ target_compile_definitions(panel_animation_test PRIVATE
 )
 target_link_libraries(panel_animation_test PRIVATE Qt6::Quick Qt6::Qml Qt6::Test Qt6::GuiPrivate)
 
-qt_add_executable(screenshot_jobs_test
-	screenshot_jobs_test.cpp
-	${QS_WINDOWS_SRC}/system/screenshot_jobs.cpp
-)
-
-target_include_directories(screenshot_jobs_test PRIVATE ${QS_WINDOWS_SRC}/system)
-target_link_libraries(screenshot_jobs_test PRIVATE Qt6::Gui Qt6::Test)
-
-qt_add_executable(vpn_connections_test
-	vpn_connections_test.cpp
-	${QS_WINDOWS_SRC}/system/vpn_connections.cpp
-)
-
-target_include_directories(vpn_connections_test PRIVATE ${QS_WINDOWS_SRC}/system)
-target_link_libraries(vpn_connections_test PRIVATE Qt6::Core Qt6::Qml Qt6::Test rasapi32)
-
 

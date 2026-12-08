@@ -112,6 +112,7 @@ set(RICEPORT_APP_ALIASES
 	microsoft-edge-stable opera vivaldi vivaldi-stable librewolf floorp waterfox
 	kate kwrite gnome-text-editor gedit mousepad xed pluma featherpad leafpad l3afpad
 	plasma-systemmonitor gnome-system-monitor ksysguard missioncenter resources lxtask xfce4-taskmanager
+	mpv vlc celluloid haruna totem smplayer mplayer
 	discord spotify todoist whatsapp feishin obsidian steam telegram-desktop
 )
 add_executable(riceport-app-alias app_alias.cpp)

@@ -24,6 +24,7 @@ enum class Role {
 	Browser,
 	TextEditor,
 	SystemMonitor,
+	MediaPlayer,
 };
 
 std::wstring baseName(std::wstring name) {
@@ -44,7 +45,9 @@ Role roleFor(const std::wstring& name) {
 	                              L"featherpad", L"leafpad", L"l3afpad"};
 	constexpr std::array monitors {L"plasma-systemmonitor", L"gnome-system-monitor", L"ksysguard", L"missioncenter",
 	                               L"resources", L"lxtask", L"xfce4-taskmanager"};
+	constexpr std::array players {L"mpv", L"vlc", L"celluloid", L"haruna", L"totem", L"smplayer", L"mplayer"};
 	const auto in = [&name](const auto& list) { return std::ranges::find(list, name) != list.end(); };
+	if (in(players)) return Role::MediaPlayer;
 	if (in(terminals)) return Role::Terminal;
 	if (in(files)) return Role::Files;
 	if (in(browsers)) return Role::Browser;
@@ -229,7 +232,19 @@ bool startApp(const std::wstring& name) {
 
 bool files(const std::vector<std::wstring>& targets) {
 	if (targets.empty()) return open(L"explorer.exe");
-	return open(L"explorer.exe", quoted(windowsPath(targets.back())));
+	const auto path = windowsPath(targets.back());
+	const auto attributes = GetFileAttributesW(path.c_str());
+	if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0) {
+		return open(L"explorer.exe", L"/select," + quoted(path));
+	}
+	return open(L"explorer.exe", quoted(path));
+}
+
+bool mediaPlayer(const std::vector<std::wstring>& targets) {
+	if (targets.empty()) return false;
+	auto opened = true;
+	for (const auto& target: targets) opened = open(windowsPath(target)) && opened;
+	return opened;
 }
 
 bool browser(const std::vector<std::wstring>& targets) {
@@ -316,6 +331,7 @@ int wmain(int argc, wchar_t** argv) {
 	case Role::Browser: launched = browser(targets); break;
 	case Role::TextEditor: launched = textEditor(targets); break;
 	case Role::SystemMonitor: launched = open(L"taskmgr.exe"); break;
+	case Role::MediaPlayer: launched = mediaPlayer(targets); break;
 	case Role::Unknown:
 		if (startApp(name)) return 0;
 		std::fputs("riceport: this program has no Windows counterpart\n", stderr);

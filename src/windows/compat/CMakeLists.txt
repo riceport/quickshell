@@ -134,3 +134,10 @@ target_link_libraries(ddcutil PRIVATE Qt::Gui Riceport::WindowPlatform dxva2)
 add_custom_command(TARGET ddcutil POST_BUILD
 	COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:ddcutil>" "${CMAKE_BINARY_DIR}/brightnessctl.exe"
 )
+
+add_executable(playerctl playerctl.cpp)
+set_target_properties(playerctl PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+target_compile_features(playerctl PRIVATE cxx_std_20)
+target_compile_definitions(playerctl PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_link_libraries(playerctl PRIVATE windowsapp runtimeobject)
+install(TARGETS playerctl RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})

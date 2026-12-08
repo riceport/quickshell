@@ -15,6 +15,16 @@ set_target_properties(pidof PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_
 target_compile_features(pidof PRIVATE cxx_std_20)
 install(TARGETS pidof RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
+add_executable(pkill pkill.cpp)
+set_target_properties(pkill PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+target_compile_features(pkill PRIVATE cxx_std_20)
+target_compile_definitions(pkill PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+add_custom_command(TARGET pkill POST_BUILD
+	COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:pkill>" "${CMAKE_BINARY_DIR}/killall.exe"
+)
+install(TARGETS pkill RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(FILES "${CMAKE_BINARY_DIR}/killall.exe" DESTINATION ${CMAKE_INSTALL_BINDIR})
+
 add_executable(sass sass.cpp)
 set_target_properties(sass PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 target_compile_features(sass PRIVATE cxx_std_20)

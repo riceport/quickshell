@@ -1,7 +1,9 @@
 #include <cstdio>
 #include <limits>
 #include <memory>
+#include <string>
 #include <type_traits>
+#include <vector>
 
 #include <qcommandlineparser.h>
 #include <qdir.h>
@@ -110,6 +112,19 @@ int run(QGuiApplication& app) {
 		onStop.setEnabled(false);
 		recorder->stop();
 	});
+	std::vector<Handle> signalEvents;
+	std::vector<std::unique_ptr<QWinEventNotifier>> onSignals;
+	for (const auto signal: {2, 15}) {
+		const auto name = L"Local\\Riceport.Signal." + std::to_wstring(GetCurrentProcessId()) + L"." + std::to_wstring(signal);
+		auto* event = CreateEventW(nullptr, TRUE, FALSE, name.c_str());
+		if (event == nullptr) continue;
+		signalEvents.emplace_back(event, CloseHandle);
+		auto& notifier = onSignals.emplace_back(std::make_unique<QWinEventNotifier>(event));
+		QObject::connect(notifier.get(), &QWinEventNotifier::activated, recorder, [recorder, raw = notifier.get()] {
+			raw->setEnabled(false);
+			recorder->stop();
+		});
+	}
 	Handle watched(nullptr, CloseHandle);
 	if (parser.isSet(stopWith)) {
 		bool validPid = false;

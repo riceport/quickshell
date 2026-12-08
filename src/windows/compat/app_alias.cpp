@@ -260,6 +260,12 @@ int wmain(int argc, wchar_t** argv) {
 		if (passThrough(program, argc, argv)) return 0;
 	}
 	const auto role = roleFor(name);
+	if (role == Role::Browser && std::ranges::any_of(argv + 1, argv + argc, [](const wchar_t* argument) {
+		    return std::wstring_view(argument) == L"--no-startup-window";
+	    }))
+	{
+		return 0;
+	}
 	const auto targets = operands(argc, argv);
 	auto launched = false;
 	switch (role) {

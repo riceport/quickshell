@@ -7,6 +7,11 @@ if os.name == "nt":
 
     def _retrying(call):
         def wrapper(src, dst, *args, **kwargs):
+            if isinstance(dst, (str, bytes, os.PathLike)) and os.path.islink(dst) and os.path.isdir(dst) and os.path.islink(src):
+                try:
+                    os.unlink(dst)
+                except OSError:
+                    os.rmdir(dst)
             deadline = time.monotonic() + 2.0
             while True:
                 try:
@@ -22,6 +27,44 @@ if os.name == "nt":
 
     os.replace = _retrying(_replace)
     os.rename = _retrying(_rename)
+
+    _fsync = os.fsync
+
+    def _fsync_any_mode(fd):
+        try:
+            return _fsync(fd)
+        except OSError as error:
+            if error.errno != 9:
+                raise
+            os.fstat(fd)
+
+    os.fsync = _fsync_any_mode
+
+    _symlink = os.symlink
+
+    def _symlink_native_separators(src, dst, target_is_directory=False, *, dir_fd=None):
+        if isinstance(src, str):
+            src = src.replace("/", "\\")
+        elif isinstance(src, bytes):
+            src = src.replace(b"/", b"\\")
+        if not target_is_directory and dir_fd is None:
+            base = os.path.dirname(os.fsdecode(dst))
+            target_is_directory = os.path.isdir(os.path.join(base, os.fsdecode(src)))
+        return _symlink(src, dst, target_is_directory, dir_fd=dir_fd)
+
+    os.symlink = _symlink_native_separators
+
+    _readlink = os.readlink
+
+    def _readlink_posix_relative(path, *, dir_fd=None):
+        target = _readlink(path, dir_fd=dir_fd)
+        text = os.fsdecode(target)
+        if text and not os.path.isabs(text) and not os.path.splitdrive(text)[0]:
+            text = text.replace("\\", "/")
+            return os.fsencode(text) if isinstance(target, bytes) else text
+        return target
+
+    os.readlink = _readlink_posix_relative
 
     _root = os.environ.get("RICEPORT_ROOT", "").replace("\\", "/").rstrip("/")
     if _root:
@@ -214,9 +257,16 @@ if os.name == "nt":
 
             socket.socket = _Socket
 
+        def _patch_ctypes(ctypes):
+            class CDLL(ctypes.CDLL):
+                def __init__(self, name, *args, **kwargs):
+                    super().__init__("ucrtbase.dll" if name is None else name, *args, **kwargs)
+
+            ctypes.CDLL = CDLL
+
         import sys
 
-        _patches = {"subprocess": _patch_subprocess, "socket": _patch_socket}
+        _patches = {"subprocess": _patch_subprocess, "socket": _patch_socket, "ctypes": _patch_ctypes}
 
         class _PatchOnImport:
             @staticmethod

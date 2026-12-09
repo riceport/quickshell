@@ -15,7 +15,7 @@ qt_add_qml_module(quickshell-windows-pipewire
 	DEPENDENCIES QtQml
 )
 
-qs_add_module_deps_light(quickshell-windows-pipewire Quickshell)
+qs_add_module_deps_light(quickshell-windows-pipewire URIS Quickshell)
 
 install_qml_module(quickshell-windows-pipewire)
 

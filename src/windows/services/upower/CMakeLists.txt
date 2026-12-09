@@ -10,7 +10,7 @@ qt_add_qml_module(quickshell-windows-upower
 	DEPENDENCIES QtQuick
 )
 
-qs_add_module_deps_light(quickshell-windows-upower Quickshell)
+qs_add_module_deps_light(quickshell-windows-upower URIS Quickshell)
 
 install_qml_module(quickshell-windows-upower)
 

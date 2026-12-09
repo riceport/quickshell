@@ -16,7 +16,7 @@ qt_add_qml_module(quickshell-windows-wayland
 		qml/WlSessionLockSurface.qml
 )
 
-qs_add_module_deps_light(quickshell-windows-wayland Quickshell Quickshell.Windows)
+qs_add_module_deps_light(quickshell-windows-wayland URIS Quickshell Quickshell.Windows)
 
 install_qml_module(quickshell-windows-wayland)
 

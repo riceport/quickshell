@@ -16,7 +16,7 @@ qt_add_qml_module(quickshell-windows-systray
 	DEPENDENCIES QtQml
 )
 
-qs_add_module_deps_light(quickshell-windows-systray Quickshell)
+qs_add_module_deps_light(quickshell-windows-systray URIS Quickshell)
 
 install_qml_module(quickshell-windows-systray)
 

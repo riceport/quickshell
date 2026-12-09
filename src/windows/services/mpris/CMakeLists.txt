@@ -12,7 +12,7 @@ qt_add_qml_module(quickshell-windows-mpris
 	DEPENDENCIES QtQml
 )
 
-qs_add_module_deps_light(quickshell-windows-mpris Quickshell)
+qs_add_module_deps_light(quickshell-windows-mpris URIS Quickshell)
 
 install_qml_module(quickshell-windows-mpris)
 

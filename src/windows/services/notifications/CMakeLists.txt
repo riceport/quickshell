@@ -13,7 +13,7 @@ qt_add_qml_module(quickshell-windows-notifications
 	DEPENDENCIES QtQml
 )
 
-qs_add_module_deps_light(quickshell-windows-notifications Quickshell)
+qs_add_module_deps_light(quickshell-windows-notifications URIS Quickshell)
 
 install_qml_module(quickshell-windows-notifications)
 

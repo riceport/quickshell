@@ -14,7 +14,7 @@ qt_add_qml_module(quickshell-windows-bluetooth
 	DEPENDENCIES QtQml
 )
 
-qs_add_module_deps_light(quickshell-windows-bluetooth Quickshell)
+qs_add_module_deps_light(quickshell-windows-bluetooth URIS Quickshell)
 
 install_qml_module(quickshell-windows-bluetooth)
 

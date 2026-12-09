@@ -61,7 +61,7 @@ qt_add_qml_module(quickshell-windows
 	DEPENDENCIES QtQuick
 )
 
-qs_add_module_deps_light(quickshell-windows Quickshell)
+qs_add_module_deps_light(quickshell-windows URIS Quickshell)
 
 install_qml_module(quickshell-windows)
 

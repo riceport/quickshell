@@ -13,7 +13,7 @@ qt_add_qml_module(quickshell-windows-hyprland-ipc
 	DEPENDENCIES QtQuick
 )
 
-qs_add_module_deps_light(quickshell-windows-hyprland-ipc Quickshell Quickshell.Wayland)
+qs_add_module_deps_light(quickshell-windows-hyprland-ipc URIS Quickshell Quickshell.Wayland)
 
 install_qml_module(quickshell-windows-hyprland-ipc)
 
@@ -39,7 +39,7 @@ qt_add_qml_module(quickshell-windows-hyprland
 		qml/HyprlandFocusGrab.qml
 )
 
-qs_add_module_deps_light(quickshell-windows-hyprland Quickshell Quickshell.Windows)
+qs_add_module_deps_light(quickshell-windows-hyprland URIS Quickshell Quickshell.Windows)
 
 install_qml_module(quickshell-windows-hyprland)
 

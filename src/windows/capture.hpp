@@ -120,4 +120,6 @@ private:
 	CaptureWorker* mWorker = nullptr;
 };
 
+void warmWindowCapture(HWND window);
+
 } // namespace qs::windows::capture

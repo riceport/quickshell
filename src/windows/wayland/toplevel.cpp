@@ -8,6 +8,7 @@
 #include "../../core/qmlglobal.hpp"
 #include "../../core/qmlscreen.hpp"
 #include "../../core/util.hpp"
+#include "../capture.hpp"
 #include "../wm_mirror.hpp"
 
 using namespace qs::windows;
@@ -116,6 +117,9 @@ void ToplevelManager::onWindowRemoved(MirrorWindow* window) {
 
 void ToplevelManager::onActiveWindowChanged() {
 	this->setActiveToplevel(this->forWindow(WmMirror::instance()->activeWindow()));
+	if (this->mActiveToplevel != nullptr && this->mActiveToplevel->window() != nullptr) {
+		qs::windows::capture::warmWindowCapture(this->mActiveToplevel->window()->hwnd());
+	}
 }
 
 DEFINE_MEMBER_GETSET(ToplevelManager, activeToplevel, setActiveToplevel);

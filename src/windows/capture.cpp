@@ -5,6 +5,7 @@
 #include <cstring>
 #include <memory>
 #include <mutex>
+#include <unordered_map>
 
 #include <qt_windows.h>
 
@@ -189,6 +190,7 @@ public:
 	[[nodiscard]] const IDirect3DDevice& winrtDevice() const { return this->mWinrtDevice; }
 
 	GraphicsCaptureItem createItem(const CaptureTarget& target);
+	void warm(HWND window);
 	bool configure(const GraphicsCaptureSession& session, const CaptureOptions& options);
 
 	QImage grabMonitor(HMONITOR monitor, int timeoutMs);
@@ -211,6 +213,10 @@ private:
 	winrt::com_ptr<ID3D11DeviceContext> mContext;
 	IDirect3DDevice mWinrtDevice {nullptr};
 	QList<CaptureSession*> sessions;
+	std::mutex itemsMutex;
+	std::unordered_map<HWND, GraphicsCaptureItem> items;
+
+	GraphicsCaptureItem windowItem(HWND window);
 };
 
 void CaptureWorker::start() {
@@ -295,20 +301,53 @@ void CaptureWorker::start() {
 }
 
 GraphicsCaptureItem CaptureWorker::createItem(const CaptureTarget& target) {
+	if (target.window != nullptr) return this->windowItem(target.window);
+
 	auto factory = winrt::get_activation_factory<GraphicsCaptureItem, IGraphicsCaptureItemInterop>();
 	GraphicsCaptureItem item {nullptr};
+	winrt::check_hresult(
+	    factory->CreateForMonitor(target.monitor, winrt::guid_of<GraphicsCaptureItem>(), winrt::put_abi(item))
+	);
+	return item;
+}
 
-	if (target.window != nullptr) {
-		winrt::check_hresult(
-		    factory->CreateForWindow(target.window, winrt::guid_of<GraphicsCaptureItem>(), winrt::put_abi(item))
-		);
-	} else {
-		winrt::check_hresult(
-		    factory->CreateForMonitor(target.monitor, winrt::guid_of<GraphicsCaptureItem>(), winrt::put_abi(item))
-		);
+GraphicsCaptureItem CaptureWorker::windowItem(HWND window) {
+	{
+		std::lock_guard lock(this->itemsMutex);
+		auto found = this->items.find(window);
+		if (found != this->items.end()) {
+			if (IsWindow(window) != FALSE) return found->second;
+			this->items.erase(found);
+		}
 	}
 
+	auto factory = winrt::get_activation_factory<GraphicsCaptureItem, IGraphicsCaptureItemInterop>();
+	GraphicsCaptureItem item {nullptr};
+	winrt::check_hresult(factory->CreateForWindow(window, winrt::guid_of<GraphicsCaptureItem>(), winrt::put_abi(item)));
+
+	item.Closed([this, window](const GraphicsCaptureItem& sender, auto const&) {
+		std::lock_guard lock(this->itemsMutex);
+		auto found = this->items.find(window);
+		if (found != this->items.end() && found->second == sender) this->items.erase(found);
+	});
+
+	std::lock_guard lock(this->itemsMutex);
+	this->items.insert_or_assign(window, item);
 	return item;
+}
+
+void CaptureWorker::warm(HWND window) {
+	if (!this->mReady || window == nullptr) return;
+	try {
+		this->windowItem(window);
+	} catch (const winrt::hresult_error& e) {
+		qCDebug(logCapture) << "Preparing the capture of" << window << "failed:" << hresultString(e);
+	}
+}
+
+void warmWindowCapture(HWND window) {
+	auto* worker = CaptureThread::instance()->worker();
+	QMetaObject::invokeMethod(worker, [worker, window] { worker->warm(window); }, Qt::QueuedConnection);
 }
 
 bool CaptureWorker::configure(const GraphicsCaptureSession& session, const CaptureOptions& options) {

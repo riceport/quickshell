@@ -82,6 +82,7 @@ add_subdirectory(services)
 add_subdirectory(compat)
 add_subdirectory(hyprland)
 add_subdirectory(bluetooth)
+add_subdirectory(network)
 add_subdirectory(third_party/material_color)
 add_subdirectory(third_party/rgbcx)
 

@@ -149,6 +149,7 @@ foreach(bridge IN LISTS RICEPORT_HOME_BRIDGES)
 	)
 endforeach()
 
+configure_file(riceport-dot-terminal.ps1 "${CMAKE_BINARY_DIR}/riceport-dot-terminal.ps1" COPYONLY)
 configure_file(matugen "${CMAKE_BINARY_DIR}/matugen" @ONLY NEWLINE_STYLE UNIX)
 configure_file(gsettings "${CMAKE_BINARY_DIR}/gsettings" @ONLY NEWLINE_STYLE UNIX)
 configure_file(riceport-dot-components "${CMAKE_BINARY_DIR}/riceport-dot-components" @ONLY NEWLINE_STYLE UNIX)

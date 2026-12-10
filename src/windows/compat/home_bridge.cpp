@@ -217,24 +217,46 @@ int starship() {
 	if (command != L"prompt" && command != L"module") return static_cast<int>(run(real, tail, nullptr));
 
 	// The layer's home stands for the Windows profile, which is the home this starship knows: it shows as "~".
+	const auto profile = windowsProfile();
+	const auto underProfile = [&home, &profile](std::wstring path) {
+		path = forwardSlashes(path);
+		if (home.empty() || profile.empty()) return path;
+		const auto lowerPath = lower(path);
+		const auto lowerHome = lower(home);
+		if (lowerPath == lowerHome || lowerPath.starts_with(lowerHome + L"/")) return profile + path.substr(home.size());
+		return path;
+	};
 	const auto physical = currentDirectory();
 	auto logical = forwardSlashes(environment(L"PWD"));
 	if (logical.empty() || logical.starts_with(L'/')) logical = physical;
-	const auto profile = windowsProfile();
-	if (!home.empty() && !profile.empty()) {
-		const auto lowerLogical = lower(logical);
-		const auto lowerHome = lower(home);
-		if (lowerLogical == lowerHome || lowerLogical.starts_with(lowerHome + L"/")) logical = profile + logical.substr(home.size());
+
+	// PowerShell's init passes both paths itself; fish's leaves them to starship.
+	tail.clear();
+	auto hasPath = false;
+	auto hasLogical = false;
+	for (size_t i = 0; i < arguments.size(); i++) {
+		auto argument = arguments[i];
+		if (argument.starts_with(L"--logical-path=")) {
+			argument = L"--logical-path=" + underProfile(argument.substr(15));
+			hasLogical = true;
+		} else if ((argument == L"--logical-path" || argument == L"-P") && i + 1 < arguments.size()) {
+			tail += L" " + argument + L" " + quoted(underProfile(arguments[++i]));
+			hasLogical = true;
+			continue;
+		} else if (argument.starts_with(L"--path=") || argument == L"--path" || argument == L"-p") {
+			hasPath = true;
+		}
+		tail += L" " + quoted(argument);
 	}
-	if (!hasArgument(arguments, {L"--path", L"-p"})) tail += L" --path=" + quoted(physical);
-	if (!hasArgument(arguments, {L"--logical-path", L"-P"})) tail += L" --logical-path=" + quoted(logical);
+	if (!hasPath) tail += L" --path=" + quoted(physical);
+	if (!hasLogical) tail += L" --logical-path=" + quoted(underProfile(logical));
 
 	std::string prompt;
 	const auto code = run(real, tail, &prompt);
 	// The dot asks for the system's path separator, which is "/" in this Linux layer. Bash prompts escape with
 	// backslashes, so only shells without that convention get the change.
 	const auto shell = lower(environment(L"STARSHIP_SHELL"));
-	if (shell == L"fish" || shell == L"zsh") std::ranges::replace(prompt, '\\', '/');
+	if (shell == L"fish" || shell == L"zsh" || shell == L"powershell" || shell == L"pwsh") std::ranges::replace(prompt, '\\', '/');
 	write(prompt);
 	return static_cast<int>(code);
 }

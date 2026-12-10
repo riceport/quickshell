@@ -162,8 +162,31 @@ std::wstring riceportShell() {
 	return GetFileAttributesW(shell.c_str()) == INVALID_FILE_ATTRIBUTES ? std::wstring() : shell;
 }
 
-bool terminal(const std::vector<std::wstring>& command) {
-	if (command.empty()) return open(L"wt.exe") || open(L"cmd.exe");
+std::wstring trim(std::wstring text);
+std::string utf8(const std::wstring& text);
+
+// The Windows Terminal profile with the look of the dot's own terminal (written by the terminal theme service),
+// when there is one for this terminal.
+std::wstring dotProfile(const std::wstring& name) {
+	if (name != L"foot" && name != L"kitty") return {};
+	const auto local = environment(L"LOCALAPPDATA");
+	if (local.empty()) return {};
+	auto* file = CreateFileW((local + L"\\Microsoft\\Windows Terminal\\Fragments\\Riceport\\riceport.json").c_str(),
+	                         GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+	if (file == INVALID_HANDLE_VALUE) return {};
+	std::string text;
+	std::array<char, 8192> buffer {};
+	DWORD read = 0;
+	while (ReadFile(file, buffer.data(), static_cast<DWORD>(buffer.size()), &read, nullptr) && read > 0) text.append(buffer.data(), read);
+	CloseHandle(file);
+	const auto profile = L"Riceport " + name;
+	return text.find("\"" + utf8(profile) + "\"") == text.npos ? std::wstring() : profile;
+}
+
+bool terminal(const std::wstring& name, const std::vector<std::wstring>& command) {
+	const auto profile = dotProfile(name);
+	const auto withProfile = profile.empty() ? std::wstring() : L"-p " + quoted(profile) + L" ";
+	if (command.empty()) return open(L"wt.exe", trim(withProfile)) || open(L"cmd.exe");
 	std::wstring line;
 	for (const auto& part: command) {
 		if (!line.empty()) line += L' ';
@@ -172,7 +195,7 @@ bool terminal(const std::vector<std::wstring>& command) {
 	const auto shell = riceportShell();
 	if (shell.empty()) return false;
 	const auto parameters = quoted(shell) + L" -lc " + quoted(line);
-	return open(L"wt.exe", L"-- " + parameters) || open(shell, L"-lc " + quoted(line));
+	return open(L"wt.exe", withProfile + L"-- " + parameters) || open(shell, L"-lc " + quoted(line));
 }
 
 std::wstring trim(std::wstring text) {
@@ -490,7 +513,7 @@ int wmain(int argc, wchar_t** argv) {
 	const auto targets = operands(argc, argv);
 	auto launched = false;
 	switch (role) {
-	case Role::Terminal: launched = terminal(terminalCommand(name, argc, argv)); break;
+	case Role::Terminal: launched = terminal(name, terminalCommand(name, argc, argv)); break;
 	case Role::Files: launched = files(targets); break;
 	case Role::Browser: launched = browser(targets); break;
 	case Role::TextEditor: launched = textEditor(targets); break;

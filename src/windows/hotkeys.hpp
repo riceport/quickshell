@@ -69,6 +69,8 @@ public:
 	[[nodiscard]] bool passthrough() const { return this->mPassthrough; }
 
 	void setShellDir(const QString& shellDir);
+	void setProfile(QString profile);
+	[[nodiscard]] QString profile() const { return this->mProfile; }
 	void reload();
 
 	void registerShortcut(QObject* shortcut);
@@ -129,6 +131,7 @@ private:
 	void runReload();
 
 	[[nodiscard]] QString userFilePath() const;
+	[[nodiscard]] QString profileFilePath() const;
 	[[nodiscard]] QString defaultFilePath() const;
 	[[nodiscard]] QString readUserFile() const;
 
@@ -136,6 +139,7 @@ private:
 
 	HWND messageWindow = nullptr;
 	QString shellDir;
+	QString mProfile;
 	QString userFile;
 	QString mConfigPath;
 	QByteArray loadedData;
@@ -159,6 +163,7 @@ private:
 class Hotkeys: public QObject {
 	Q_OBJECT;
 	Q_PROPERTY(QString configPath READ configPath NOTIFY bindsChanged);
+	Q_PROPERTY(QString profile READ profile WRITE setProfile NOTIFY profileChanged);
 	Q_PROPERTY(QVariantList binds READ binds NOTIFY bindsChanged);
 	Q_PROPERTY(bool hookActive READ hookActive NOTIFY bindsChanged);
 	QML_ELEMENT;
@@ -173,12 +178,16 @@ public:
 	[[nodiscard]] QVariantList binds() const;
 	[[nodiscard]] bool hookActive() const;
 
+	[[nodiscard]] QString profile() const;
+	void setProfile(const QString& profile);
+
 	Q_INVOKABLE void registerShortcut(QObject* shortcut);
 	Q_INVOKABLE void unregisterShortcut(QObject* shortcut);
 	Q_INVOKABLE void reload();
 
 signals:
 	void bindsChanged();
+	void profileChanged();
 };
 
 } // namespace qs::windows::hotkeys

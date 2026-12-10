@@ -14,6 +14,7 @@
 #include "window_event_order.hpp"
 
 using qs::windows::tiling::CenterMode;
+using qs::windows::tiling::canClipOversizedTile;
 using qs::windows::tiling::cursorInsertionTarget;
 using qs::windows::tiling::DwindleLayout;
 using qs::windows::tiling::Edge;
@@ -113,6 +114,7 @@ private slots:
 	void closingNestedDwindleBranchesMatchesHyprland();
 	void dwindleSplitCommandsPreserveTreeStructure();
 	void subpixelDwindleSplitMatchesHyprland();
+	void oversizedWindowMustBeAnchoredBeforeClipping();
 };
 
 void TestTilingLayout::dwindleBurstKeepsTilesApart() {
@@ -1095,6 +1097,21 @@ void TestTilingLayout::subpixelDwindleSplitMatchesHyprland() {
 	layout.compute(area);
 	QCOMPARE(layout.box(D), QRect(4, 0, 2, 3));
 	QCOMPARE(layout.box(C), QRect(6, 0, 1, 3));
+}
+
+void TestTilingLayout::oversizedWindowMustBeAnchoredBeforeClipping() {
+	const QRect tile(100, 40, 500, 300);
+	QVERIFY(canClipOversizedTile(QRect(100, 40, 800, 300), tile));
+	QVERIFY(canClipOversizedTile(QRect(100, 40, 500, 450), tile));
+	QVERIFY(canClipOversizedTile(QRect(101, 42, 800, 300), tile));
+
+	// This previously passed because its center lies inside the tile, but a
+	// right/bottom-only clip would draw outside the cell on the left.
+	QVERIFY(!canClipOversizedTile(QRect(80, 40, 800, 300), tile));
+	QVERIFY(!canClipOversizedTile(QRect(100, 15, 500, 450), tile));
+	QVERIFY(!canClipOversizedTile(QRect(103, 40, 800, 300), tile));
+	QVERIFY(!canClipOversizedTile(QRect(100, 40, 500, 300), tile));
+	QVERIFY(!canClipOversizedTile(QRect(), tile));
 }
 
 QTEST_APPLESS_MAIN(TestTilingLayout)

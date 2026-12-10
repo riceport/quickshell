@@ -595,6 +595,15 @@ void HotkeyManager::setShellDir(const QString& shellDir) {
 	this->loadFile();
 }
 
+void HotkeyManager::setProfile(QString profile) {
+	if (profile != QStringLiteral("illogical-impulse") && profile != QStringLiteral("end4-pc"))
+		profile.clear();
+	if (profile == this->mProfile) return;
+
+	this->mProfile = std::move(profile);
+	if (this->loaded) this->loadFile();
+}
+
 void HotkeyManager::reload() {
 	this->parsed = false;
 	this->loadFile();
@@ -607,6 +616,12 @@ QString HotkeyManager::userFilePath() const {
 	if (base.isEmpty()) base = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
 	if (base.isEmpty()) return QString();
 	return base + '/' + this->userFile;
+}
+
+QString HotkeyManager::profileFilePath() const {
+	const auto root = QsPaths::windowsRoot();
+	if (root.isEmpty() || this->mProfile.isEmpty()) return {};
+	return root + QStringLiteral("/rices/") + this->mProfile + QStringLiteral("/keybinds.json");
 }
 
 QString HotkeyManager::readUserFile() const {
@@ -624,8 +639,10 @@ void HotkeyManager::scheduleReload() { this->reloadTimer.start(); }
 
 void HotkeyManager::loadFile() {
 	this->userFile = this->readUserFile();
-	auto path = this->userFilePath();
-	if (path.isEmpty() || !QFileInfo::exists(path)) path = this->defaultFilePath();
+	auto path = this->profileFilePath();
+	if (path.isEmpty() || !QFileInfo::exists(path)) path = this->userFilePath();
+	const auto usingUserFile = !path.isEmpty() && QFileInfo::exists(path);
+	if (!usingUserFile) path = this->defaultFilePath();
 
 	QByteArray data;
 	auto file = QFile(path);
@@ -633,7 +650,7 @@ void HotkeyManager::loadFile() {
 	else data = file.readAll();
 
 	auto extends = false;
-	if (!path.isEmpty() && path == this->userFilePath()) {
+	if (usingUserFile && !path.isEmpty()) {
 		auto user = QJsonDocument::fromJson(data).object();
 		if (user.value("extends").toString() == "defaults") {
 			auto defaults = QFile(this->defaultFilePath());
@@ -658,7 +675,7 @@ void HotkeyManager::loadFile() {
 
 		this->unregisterAll();
 		this->parse(data, path);
-		if (!extends && !path.isEmpty() && path == this->userFilePath()) this->mergeDefaults();
+		if (!extends && usingUserFile && !path.isEmpty()) this->mergeDefaults();
 		this->registerAll();
 		emit this->bindsChanged();
 	}
@@ -702,13 +719,12 @@ void HotkeyManager::mergeDefaults() {
 }
 
 void HotkeyManager::updateWatches() {
-	auto userPath = this->userFilePath();
-
 	QStringList wanted;
 	if (!this->mConfigPath.isEmpty()) wanted.append(this->mConfigPath);
 	auto defaultPath = this->defaultFilePath();
 	if (!defaultPath.isEmpty() && !wanted.contains(defaultPath)) wanted.append(defaultPath);
-	if (!userPath.isEmpty()) {
+	for (const auto& userPath: {this->userFilePath(), this->profileFilePath()}) {
+		if (userPath.isEmpty()) continue;
 		auto userDir = QFileInfo(userPath).absolutePath();
 		if (QFileInfo::exists(userDir)) wanted.append(userDir);
 		else wanted.append(QFileInfo(userDir).absolutePath());
@@ -1207,6 +1223,8 @@ void HotkeyManager::releaseAllGlobals() {
 }
 
 void HotkeyManager::runDispatch(const Bind& bind) {
+	if (bind.argument == QStringLiteral("noop")) return;
+
 	auto* generation = EngineGeneration::currentGeneration();
 	if (generation == nullptr || generation->engine == nullptr) {
 		qCWarning(logHotkeys) << "No shell generation to dispatch" << bind.argument << "to.";
@@ -1346,6 +1364,14 @@ void Hotkeys::registerShortcut(QObject* shortcut) {
 
 void Hotkeys::unregisterShortcut(QObject* shortcut) {
 	HotkeyManager::instance()->unregisterShortcut(shortcut);
+}
+
+QString Hotkeys::profile() const { return HotkeyManager::instance()->profile(); }
+void Hotkeys::setProfile(const QString& profile) {
+	auto* manager = HotkeyManager::instance();
+	const auto previous = manager->profile();
+	manager->setProfile(profile);
+	if (previous != manager->profile()) emit this->profileChanged();
 }
 
 void Hotkeys::reload() { HotkeyManager::instance()->reload(); }

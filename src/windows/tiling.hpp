@@ -89,6 +89,9 @@ public:
 	[[nodiscard]] QString scrollingCenter() const { return this->mScrollingCenter; }
 	void setScrollingCenter(const QString& center);
 
+	[[nodiscard]] bool environmentChanging() const { return this->mEnvironmentChanging; }
+	void setEnvironmentChanging(bool changing);
+
 	static void restoreForCrash();
 
 	void relayout();
@@ -400,7 +403,7 @@ private:
 	void onDeadline();
 	void drop(Managed& m, const QPoint& cursor);
 	bool insertAtCursor(Managed& m, const GUID& desktop, const QPoint& cursor);
-	bool acceptClippedTile(Managed& m, const QRect& frame, bool allowCentered = false);
+	bool acceptClippedTile(Managed& m, const QRect& frame);
 	bool placeOversizedTileWithoutResizing(Managed& m, const QRect& frame);
 	void giveUp(Managed& m, const QRect& frame);
 	void tuckUnderNeighbours(const Managed& m, const QRect& frame);
@@ -421,6 +424,8 @@ private:
 	bool mEnabled = false;
 	bool mSuppressWindowShadows = false;
 	bool mAnimateMoves = true;
+	bool mEnvironmentChanging = false;
+	[[nodiscard]] bool sceneAnimationsEnabled() const;
 	bool barMoving = false;
 	bool barRelayoutPending = false;
 	QHash<TrackedWindow*, QRect> moving;
@@ -496,6 +501,7 @@ class Tiling: public QObject {
 	Q_PROPERTY(bool enabled READ enabled WRITE setEnabled NOTIFY enabledChanged);
 	Q_PROPERTY(bool suppressWindowShadows READ suppressWindowShadows WRITE setSuppressWindowShadows NOTIFY suppressWindowShadowsChanged);
 	Q_PROPERTY(bool animateMoves READ animateMoves WRITE setAnimateMoves NOTIFY animateMovesChanged);
+	Q_PROPERTY(bool environmentChanging READ environmentChanging WRITE setEnvironmentChanging);
 	Q_PROPERTY(qint32 gapsIn READ gapsIn WRITE setGapsIn NOTIFY gapsInChanged);
 	Q_PROPERTY(qint32 gapsOut READ gapsOut WRITE setGapsOut NOTIFY gapsOutChanged);
 	Q_PROPERTY(bool preserveSplit READ preserveSplit WRITE setPreserveSplit NOTIFY preserveSplitChanged);
@@ -526,6 +532,8 @@ public:
 	void setSuppressWindowShadows(bool suppress);
 	[[nodiscard]] bool animateMoves() const;
 	void setAnimateMoves(bool animate);
+	[[nodiscard]] bool environmentChanging() const;
+	void setEnvironmentChanging(bool changing);
 	[[nodiscard]] qint32 gapsIn() const;
 	void setGapsIn(qint32 gaps);
 	[[nodiscard]] qint32 gapsOut() const;

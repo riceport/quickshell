@@ -103,6 +103,8 @@ DecorationManager::DecorationManager(QObject* parent): QObject(parent) {
 	this->pendingTimer = new QTimer(this);
 	this->pendingTimer->setInterval(2000);
 	QObject::connect(this->pendingTimer, &QTimer::timeout, this, &DecorationManager::retryPending);
+	this->publishCornerRadius();
+	QTimer::singleShot(0, this, &DecorationManager::update);
 	QObject::connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this, [this]() {
 		this->restoreAll();
 		this->stop();

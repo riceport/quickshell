@@ -157,15 +157,17 @@ void setClipRectangleHook(void* self, void* geometry, const RECT& rect) {
 
     const auto tileWidth = static_cast<LONG>(reinterpret_cast<INT_PTR>(GetPropW(hwnd, L"qs.tw")));
     const auto tileHeight = static_cast<LONG>(reinterpret_cast<INT_PTR>(GetPropW(hwnd, L"qs.th")));
-    LONG trimRight = static_cast<LONG>(reinterpret_cast<INT_PTR>(GetPropW(hwnd, L"qs.clipr")));
-    LONG trimBottom = static_cast<LONG>(reinterpret_cast<INT_PTR>(GetPropW(hwnd, L"qs.clipb")));
+    const bool tiled = GetPropW(hwnd, L"qs.nomin") != nullptr;
+    const LONG trimRight = static_cast<LONG>(reinterpret_cast<INT_PTR>(GetPropW(hwnd, L"qs.clipr")));
+    const LONG trimBottom = static_cast<LONG>(reinterpret_cast<INT_PTR>(GetPropW(hwnd, L"qs.clipb")));
     RECT window {};
-    if (tileWidth > 0 && tileHeight > 0 && GetPropW(hwnd, L"qs.nomin") &&
-        GetWindowRect(hwnd, &window)) {
-        trimRight = clippedOverflow(window.right - window.left, tileWidth, trimRight);
-        trimBottom = clippedOverflow(window.bottom - window.top, tileHeight, trimBottom);
+    if (!tiled || !GetWindowRect(hwnd, &window)) {
+        setClipRectangleOriginal(self, geometry, rect);
+        return;
     }
-    const auto clipped = clipBounds(rect, trimRight, trimBottom);
+    const auto clipped = clipManagedTile(rect, tiled, window.right - window.left,
+                                         window.bottom - window.top, tileWidth, tileHeight,
+                                         trimRight, trimBottom);
     setClipRectangleOriginal(self, geometry, clipped);
 }
 

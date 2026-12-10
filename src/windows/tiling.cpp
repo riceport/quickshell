@@ -531,9 +531,17 @@ tiling::CenterMode centerModeOf(const QString& value) {
 bool floatsAboveTiles(HWND hwnd) { return GetPropW(hwnd, FLOAT_TOPMOST_PROP) != nullptr; }
 
 static void markNoMinimum(HWND hwnd, const QRect& raw) {
+	const auto width = std::max(1, raw.width());
+	const auto height = std::max(1, raw.height());
+	const auto previousWidth = static_cast<int>(reinterpret_cast<INT_PTR>(GetPropW(hwnd, L"qs.tw")));
+	const auto previousHeight = static_cast<int>(reinterpret_cast<INT_PTR>(GetPropW(hwnd, L"qs.th")));
 	elevated::setProp(hwnd, NO_MINIMUM_PROP, reinterpret_cast<HANDLE>(1)); // NOLINT(performance-no-int-to-ptr)
-	elevated::setProp(hwnd, L"qs.tw", reinterpret_cast<HANDLE>(static_cast<INT_PTR>(std::max(1, raw.width()))));  // NOLINT(performance-no-int-to-ptr)
-	elevated::setProp(hwnd, L"qs.th", reinterpret_cast<HANDLE>(static_cast<INT_PTR>(std::max(1, raw.height())))); // NOLINT(performance-no-int-to-ptr)
+	elevated::setProp(hwnd, L"qs.tw", reinterpret_cast<HANDLE>(static_cast<INT_PTR>(width)));  // NOLINT(performance-no-int-to-ptr)
+	elevated::setProp(hwnd, L"qs.th", reinterpret_cast<HANDLE>(static_cast<INT_PTR>(height))); // NOLINT(performance-no-int-to-ptr)
+	// An oversized window can retain its native size while its target tile
+	// changes. Force DWM to re-evaluate the clip even when no resize occurs.
+	if ((previousWidth != width || previousHeight != height) && GetPropW(hwnd, CLIPPED_PROP))
+		refreshDwmClip(hwnd);
 }
 
 static void clearNoMinimum(HWND hwnd) {
@@ -655,7 +663,7 @@ void TilingManager::setAnimateMoves(bool animate) {
 	if (animate == this->mAnimateMoves) return;
 	this->mAnimateMoves = animate;
 	this->updateEarlyParking();
-	if (this->mEnabled && animate && DwindleScene::enabled()) this->closeCacheTimer.start();
+	if (this->mEnabled && this->sceneAnimationsEnabled()) this->closeCacheTimer.start();
 	if (!animate) {
 		this->closeCacheTimer.stop();
 		DwindleScene::clearCloseCache();
@@ -670,6 +678,25 @@ void TilingManager::setAnimateMoves(bool animate) {
 		for (auto* layout: affected) this->markLayout(layout);
 	}
 	emit this->animateMovesChanged();
+}
+
+bool TilingManager::sceneAnimationsEnabled() const {
+	return this->mAnimateMoves && !this->mEnvironmentChanging && DwindleScene::enabled();
+}
+
+void TilingManager::setEnvironmentChanging(bool changing) {
+	if (this->mEnvironmentChanging == changing) return;
+	this->mEnvironmentChanging = changing;
+	if (changing) {
+		this->closeCacheTimer.stop();
+		DwindleScene::clearCloseCache();
+		DwindleScene::dismissAll();
+		const auto routes = this->dwindleRouteMonitors;
+		for (auto monitor: routes) this->clearDwindleRoute(monitor);
+		this->stopMotions();
+	} else if (this->mEnabled && this->sceneAnimationsEnabled()) {
+		this->closeCacheTimer.start();
+	}
 }
 
 namespace {
@@ -1286,7 +1313,7 @@ bool TilingManager::start() {
 
 	this->onActiveWindowChanged();
 	this->schedule();
-	if (this->mAnimateMoves && DwindleScene::enabled()) this->closeCacheTimer.start();
+	if (this->sceneAnimationsEnabled()) this->closeCacheTimer.start();
 	return true;
 }
 
@@ -1416,7 +1443,7 @@ void TilingManager::unmanage(TrackedWindow* window) {
 		NotifyWinEvent(EVENT_OBJECT_VALUECHANGE, hwnd, OBJID_WINDOW, CHILDID_SELF);
 	for (auto& windows: this->dwindleOwnedWindows) windows.remove(hwnd);
 	auto closing = false;
-	if (DwindleScene::enabled() && this->mAnimateMoves && from != nullptr
+	if (this->sceneAnimationsEnabled() && from != nullptr
 	    && this->dwindleRouteMonitors.contains(monitorForScreen(from->screen))
 	    && this->layoutAlive(from)
 	    && !iter->second.fullscreen() && !iter->second.offscreen && !window->minimized()
@@ -1858,7 +1885,7 @@ void TilingManager::syncWindow(TrackedWindow* window) {
 
 	const auto transferred = m.layout != nullptr;
 	const auto pacedOpening = want != nullptr && !transferred && m.fresh
-	    && m.preTiling.isNull() && this->mAnimateMoves && DwindleScene::enabled() && startup::settled()
+	    && m.preTiling.isNull() && this->sceneAnimationsEnabled() && startup::settled()
 	    && this->dragging == nullptr && this->edgeDragState.window == nullptr
 	    && this->sceneShows(want, this->desktops->currentIndex())
 	    && (special || (index == this->desktops->currentIndex() && index == this->desktops->shownIndex())) && isEarlyParked(window->hwnd());
@@ -1921,7 +1948,7 @@ void TilingManager::insertInto(
 
 	const auto newOpening = m.fresh && m.preTiling.isNull()
 	    && (!layout->special || this->sceneShows(layout, 0))
-	    && this->mAnimateMoves && DwindleScene::enabled();
+	    && this->sceneAnimationsEnabled();
 	if (m.preTiling.isNull()) {
 		QRect raw;
 		QRect frame;
@@ -2019,7 +2046,7 @@ void TilingManager::takeOut(Managed& m) {
 }
 
 void TilingManager::prepareClose(TrackedWindow* window) {
-	if (!DwindleScene::enabled() || !this->mAnimateMoves || this->barMoving
+	if (!this->sceneAnimationsEnabled() || this->barMoving
 	    || this->dragging != nullptr || !startup::settled()
 	    || this->desktops->shownIndex() != this->desktops->currentIndex())
 		return;
@@ -2181,7 +2208,7 @@ bool TilingManager::markDwindleOwners(Layout* layout) {
 }
 
 bool TilingManager::beginDwindleRoute(Layout* layout) {
-	if (!DwindleScene::enabled() || !this->mAnimateMoves || layout == nullptr
+	if (!this->sceneAnimationsEnabled() || layout == nullptr
 	    || layout->tree->kind() != tiling::Kind::Dwindle
 	    || !this->sceneShows(layout, this->desktops->currentIndex())) return false;
 	const auto monitor = monitorForScreen(layout->screen);
@@ -2210,7 +2237,7 @@ void TilingManager::clearDwindleRoute(HMONITOR monitor) {
 
 void TilingManager::apply(Layout* layout) {
 	if (!this->layoutAlive(layout)) return;
-	if (!startup::settled() && this->mAnimateMoves && DwindleScene::enabled() && !layout->special
+	if (!startup::settled() && this->sceneAnimationsEnabled() && !layout->special
 	    && this->sceneShows(layout, this->desktops->currentIndex()))
 	{
 		this->startupLayouts.insert(layout);
@@ -2234,8 +2261,8 @@ void TilingManager::apply(Layout* layout) {
 	layout->tree->compute(rects.work);
 
 	auto presenting = false;
-	if (DwindleScene::enabled() && this->sceneShows(layout, this->desktops->currentIndex())) {
-		auto monitor = monitorForScreen(layout->screen);
+	const auto monitor = monitorForScreen(layout->screen);
+	if (this->sceneAnimationsEnabled() && this->sceneShows(layout, this->desktops->currentIndex())) {
 		QList<DwindleTile> plan;
 		bool changed = false;
 		if (!this->dwindlePlan(layout, rects.work, plan, changed, false)) DwindleScene::dismiss(monitor);
@@ -2719,7 +2746,7 @@ bool TilingManager::dwindlePlan(
     bool& changed,
     bool still
 ) {
-	if (!this->mAnimateMoves || this->dragging != nullptr || this->edgeDragState.window != nullptr
+	if (!this->sceneAnimationsEnabled() || this->dragging != nullptr || this->edgeDragState.window != nullptr
 	    || !startup::settled() || this->desktops->shownIndex() != this->desktops->currentIndex())
 		return false;
 	QSet<HWND> participants;
@@ -2999,6 +3026,7 @@ bool TilingManager::needsNativeFrameRefresh(Managed& m) {
 	    || (m.layout->special && !this->sceneShows(m.layout, 0)) || m.staged()
 	    || m.offscreen || m.fullscreen() || m.layout->tree->kind() != tiling::Kind::Dwindle)
 		return false;
+	if (!this->dwindleRouteMonitors.contains(monitorForScreen(m.layout->screen))) return false;
 
 	auto* hwnd = m.window->hwnd();
 	if (windowClass(hwnd) != QStringLiteral("Chrome_WidgetWin_1")) return false;
@@ -3918,17 +3946,17 @@ static bool exceedsTile(const QRect& frame, const QRect& tile) {
 	                        || frame.height() > tile.height() + EDGE_TOLERANCE);
 }
 
-bool TilingManager::acceptClippedTile(Managed& m, const QRect& frame, bool allowCentered) {
-	if (!dwmClipsOversizedTiles() || !exceedsTile(frame, m.target)) return false;
-	const auto anchored = qAbs(frame.left() - m.target.left()) <= EDGE_TOLERANCE
-	                   && qAbs(frame.top() - m.target.top()) <= EDGE_TOLERANCE;
-	if (!anchored && !(allowCentered && m.target.contains(frame.center()))) return false;
+bool TilingManager::acceptClippedTile(Managed& m, const QRect& frame) {
+	if (!dwmClipsOversizedTiles() || !tiling::canClipOversizedTile(frame, m.target, EDGE_TOLERANCE))
+		return false;
 
 	qCInfo(logTiling) << "Window" << m.window->addressHex() << m.window->appId() << "is bigger than its tile"
 	                  << m.target << "(is" << frame << "); DWM clips it and it stays tiled.";
 	m.accepted = frame;
 	m.verifying = false;
+	const auto firstClip = GetPropW(m.window->hwnd(), CLIPPED_PROP) == nullptr;
 	elevated::setProp(m.window->hwnd(), CLIPPED_PROP, reinterpret_cast<HANDLE>(1)); // NOLINT(performance-no-int-to-ptr)
+	if (firstClip) refreshDwmClip(m.window->hwnd());
 	this->tuckUnderNeighbours(m, frame);
 	return true;
 }
@@ -3938,15 +3966,22 @@ bool TilingManager::placeOversizedTileWithoutResizing(Managed& m, const QRect& f
 	const auto hwnd = m.window->hwnd();
 	const auto raw = rawFor(hwnd, m.target);
 	m.triedPositionOnly = true;
+	m.verifying = true;
 	m.before = frame;
 	m.deadline = QDateTime::currentMSecsSinceEpoch() + DEADLINE_MS;
 	qCDebug(logTiling) << "Moving oversized window" << m.window->addressHex()
 	                   << "without resizing, from" << frame << "to tile" << m.target;
-	return elevated::setWindowPos(
+	if (!elevated::setWindowPos(
 	    hwnd, nullptr, raw.left(), raw.top(), 0, 0,
 	    SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE |
 	        SWP_NOSENDCHANGING | SWP_ASYNCWINDOWPOS
-	);
+	)) {
+		m.triedPositionOnly = false;
+		m.verifying = false;
+		return false;
+	}
+	this->armDeadline();
+	return true;
 }
 
 void TilingManager::giveUp(Managed& m, const QRect& frame) {
@@ -3957,7 +3992,7 @@ void TilingManager::giveUp(Managed& m, const QRect& frame) {
 		return;
 	}
 
-	if (this->acceptClippedTile(m, frame, true)) return;
+	if (this->acceptClippedTile(m, frame) || this->placeOversizedTileWithoutResizing(m, frame)) return;
 
 	if (exceedsTile(frame, m.target) || !m.target.contains(frame.center())) {
 		qCInfo(logTiling) << "Window" << m.window->addressHex() << m.window->appId()
@@ -5585,6 +5620,8 @@ void Tiling::setEnabled(bool enabled) { TilingManager::instance()->setEnabled(en
 bool Tiling::suppressWindowShadows() const { return TilingManager::instance()->suppressWindowShadows(); }
 bool Tiling::animateMoves() const { return TilingManager::instance()->animateMoves(); }
 void Tiling::setAnimateMoves(bool animate) { TilingManager::instance()->setAnimateMoves(animate); }
+bool Tiling::environmentChanging() const { return TilingManager::instance()->environmentChanging(); }
+void Tiling::setEnvironmentChanging(bool changing) { TilingManager::instance()->setEnvironmentChanging(changing); }
 void Tiling::setSuppressWindowShadows(bool suppress) { TilingManager::instance()->setSuppressWindowShadows(suppress); }
 qint32 Tiling::gapsIn() const { return TilingManager::instance()->gapsIn(); }
 void Tiling::setGapsIn(qint32 gaps) { TilingManager::instance()->setGapsIn(gaps); }

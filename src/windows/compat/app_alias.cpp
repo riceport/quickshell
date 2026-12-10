@@ -92,7 +92,30 @@ std::wstring quoted(const std::wstring& argument) {
 	return result + L'"';
 }
 
+// Starts a program without going through the Windows shell, whose ShellExecuteExW takes close to half a second
+// in a process that has just started. False when only the shell can open it: documents, links, packaged programs
+// and the ones that ask for elevation.
+bool startProgram(const std::wstring& file, const std::wstring& parameters) {
+	if (_wcsicmp(PathFindExtensionW(file.c_str()), L".exe") != 0) return false;
+	const auto program = file.find_first_of(L"\\/") == file.npos ? realProgram(baseName(file)) : file;
+	if (program.empty() || StrStrIW(program.c_str(), L"\\Program Files\\WindowsApps\\") != nullptr) return false;
+	auto command = L'"' + program + L'"';
+	if (!parameters.empty()) command += L' ' + parameters;
+	STARTUPINFOW startup {};
+	startup.cb = sizeof(startup);
+	startup.dwFlags = STARTF_USESHOWWINDOW;
+	startup.wShowWindow = SW_SHOWNORMAL;
+	PROCESS_INFORMATION process {};
+	if (!CreateProcessW(program.c_str(), command.data(), nullptr, nullptr, FALSE,
+	                    CREATE_NEW_CONSOLE | CREATE_DEFAULT_ERROR_MODE, nullptr, nullptr, &startup, &process))
+		return false;
+	CloseHandle(process.hThread);
+	CloseHandle(process.hProcess);
+	return true;
+}
+
 bool open(const std::wstring& file, const std::wstring& parameters = {}) {
+	if (startProgram(file, parameters)) return true;
 	SHELLEXECUTEINFOW info {};
 	info.cbSize = sizeof(info);
 	info.fMask = SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC;

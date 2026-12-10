@@ -97,6 +97,23 @@ bool masksNeedEvaluation(POINT cursor) {
 	return false;
 }
 
+// The move that brought the cursor here went to the window below, as this one still let it through. Without
+// another one, a cursor left still at the edge would not hover the panel until it moved again.
+void tellCursor(HWND hwnd) {
+	POINT cursor {};
+	if (!GetCursorPos(&cursor) || WindowFromPoint(cursor) != hwnd) return;
+	WPARAM keys = 0;
+	if (GetAsyncKeyState(VK_LBUTTON) < 0) keys |= MK_LBUTTON;
+	if (GetAsyncKeyState(VK_RBUTTON) < 0) keys |= MK_RBUTTON;
+	if (GetAsyncKeyState(VK_MBUTTON) < 0) keys |= MK_MBUTTON;
+	// A drag that began elsewhere belongs to the window it began in.
+	if (keys != 0) return;
+	if (GetAsyncKeyState(VK_SHIFT) < 0) keys |= MK_SHIFT;
+	if (GetAsyncKeyState(VK_CONTROL) < 0) keys |= MK_CONTROL;
+	ScreenToClient(hwnd, &cursor);
+	PostMessageW(hwnd, WM_MOUSEMOVE, keys, MAKELPARAM(cursor.x, cursor.y));
+}
+
 bool cursorWakeDue() {
 	if (!cursorWatched.load(std::memory_order_relaxed)) return false;
 
@@ -414,7 +431,9 @@ void InputMaskTracker::evaluate(POINT cursor) {
 			auto through = !it->region.contains(local);
 			qCDebug(logInputMask) << "Cursor" << cursor.x << cursor.y << "local" << local << "in" << window
 			                      << (through ? "passes through" : "hits the mask");
+			const auto wasThrough = (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TRANSPARENT) != 0;
 			setExStyleBits(hwnd, WS_EX_TRANSPARENT, through);
+			if (wasThrough && !through) tellCursor(hwnd);
 		}
 
 		++it;

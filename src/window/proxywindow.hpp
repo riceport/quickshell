@@ -286,6 +286,11 @@ public:
 	[[nodiscard]] ProxyWindowBase* proxy() const { return this->mProxy; }
 	void setProxy(ProxyWindowBase* proxy) { this->mProxy = proxy; }
 
+#ifdef _WIN32
+protected:
+	bool nativeEvent(const QByteArray& type, void* message, qintptr* result) override;
+
+#endif
 signals:
 	void exposed();
 	void devicePixelRatioChanged();

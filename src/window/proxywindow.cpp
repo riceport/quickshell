@@ -36,6 +36,10 @@
 #include "../debug/lint.hpp"
 #include "windowinterface.hpp"
 
+#ifdef _WIN32
+#include <qt_windows.h>
+#endif
+
 ProxyWindowBase::ProxyWindowBase(QObject* parent)
     : Reloadable(parent)
     , mContentItem(new ProxyWindowContentItem()) {
@@ -308,6 +312,22 @@ void ProxyWindowBase::onVisibleChanged() {
 bool ProxyWindowBase::deleteOnInvisible() const { return false; }
 
 #ifdef _WIN32
+// A window with a frame keeps a canvas of its own under what Qt draws, and Windows fills it with white: a
+// translucent window blended with that instead of with what is behind it. Filled with black it is see-through.
+bool ProxiedWindow::nativeEvent(const QByteArray& type, void* message, qintptr* result) {
+	const auto* msg = static_cast<MSG*>(message);
+	if (msg->message == WM_ERASEBKGND && this->requestedFormat().alphaBufferSize() > 0
+	    && (GetWindowLongPtrW(msg->hwnd, GWL_STYLE) & WS_CAPTION) == WS_CAPTION)
+	{
+		RECT client {};
+		GetClientRect(msg->hwnd, &client);
+		FillRect(reinterpret_cast<HDC>(msg->wParam), &client, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH))); // NOLINT
+		*result = 1;
+		return true;
+	}
+	return this->QsQuickWindowBase::nativeEvent(type, message, result);
+}
+
 void ProxyWindowBase::releaseHiddenGraphics() {
 	if (this->window == nullptr || this->window->isVisible()) return;
 

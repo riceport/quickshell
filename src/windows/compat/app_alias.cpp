@@ -175,6 +175,167 @@ bool terminal(const std::vector<std::wstring>& command) {
 	return open(L"wt.exe", L"-- " + parameters) || open(shell, L"-lc " + quoted(line));
 }
 
+std::wstring trim(std::wstring text) {
+	const auto first = text.find_first_not_of(L" \t\r\n");
+	if (first == text.npos) return {};
+	const auto last = text.find_last_not_of(L" \t\r\n");
+	return text.substr(first, last - first + 1);
+}
+
+std::wstring utf16(const std::string& text) {
+	if (text.empty()) return {};
+	const auto size = MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
+	std::wstring result(size, L'\0');
+	MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), result.data(), size);
+	return result;
+}
+
+std::string utf8(const std::wstring& text) {
+	if (text.empty()) return {};
+	const auto size = WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
+	std::string result(size, '\0');
+	WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), result.data(), size, nullptr, nullptr);
+	return result;
+}
+
+std::wstring windowsForm(const std::wstring& path) { return path.empty() || path.starts_with(L'/') ? std::wstring() : path; }
+
+// foot.ini: key=value lines grouped under [section]; keys before any section belong to [main].
+std::vector<std::array<std::wstring, 3>> footSettings(const std::wstring& file) {
+	std::vector<std::array<std::wstring, 3>> settings;
+	auto* handle = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+	if (handle == INVALID_HANDLE_VALUE) return settings;
+	std::string raw;
+	std::array<char, 4096> buffer {};
+	DWORD read = 0;
+	while (ReadFile(handle, buffer.data(), static_cast<DWORD>(buffer.size()), &read, nullptr) && read > 0) raw.append(buffer.data(), read);
+	CloseHandle(handle);
+	std::wstring section = L"main";
+	size_t start = 0;
+	const auto text = utf16(raw);
+	while (start < text.size()) {
+		auto end = text.find(L'\n', start);
+		if (end == text.npos) end = text.size();
+		auto line = trim(text.substr(start, end - start));
+		start = end + 1;
+		if (line.empty() || line.starts_with(L'#')) continue;
+		if (line.starts_with(L'[') && line.ends_with(L']')) {
+			section = trim(line.substr(1, line.size() - 2));
+			continue;
+		}
+		const auto equals = line.find(L'=');
+		if (equals == line.npos) continue;
+		settings.push_back({section, trim(line.substr(0, equals)), trim(line.substr(equals + 1))});
+	}
+	return settings;
+}
+
+// The kitty options that give foot's settings the same look and behaviour. What kitty has no match for is left out.
+std::wstring kittyFromFoot(const std::wstring& footIni) {
+	std::wstring conf = L"# Made by Riceport from " + footIni + L" to run foot's settings in kitty.\n";
+	// foot draws no decorations under Hyprland, has no exit prompt, and Riceport draws the blur itself.
+	conf += L"hide_window_decorations yes\nconfirm_os_window_close 0\nbackground_blur 0\n";
+	for (const auto& [section, key, value]: footSettings(footIni)) {
+		if (section == L"main" && key == L"shell") {
+			// kitty starts the shell with Windows' process call: give it the program's full path, with "/".
+			const auto space = value.find(L' ');
+			auto program = value.substr(0, space);
+			if (program.find_first_of(L"/\\") == program.npos) program = realProgram(program);
+			else program = windowsPath(program);
+			std::ranges::replace(program, L'\\', L'/');
+			if (!program.empty()) conf += L"shell " + program + (space == value.npos ? L"" : value.substr(space)) + L"\n";
+		}
+		else if (section == L"main" && key == L"font") {
+			// font=Family:size=12,Fallback:size=12
+			auto first = value.substr(0, value.find(L','));
+			const auto colon = first.find(L':');
+			conf += L"font_family " + trim(first.substr(0, colon)) + L"\n";
+			if (colon != first.npos) {
+				const auto size = first.find(L"size=", colon);
+				if (size != first.npos) conf += L"font_size " + trim(first.substr(size + 5, first.find(L':', size) - size - 5)) + L"\n";
+			}
+		} else if (section == L"main" && key == L"pad") {
+			// pad=HORIZONTALxVERTICAL; kitty's two values are vertical then horizontal.
+			const auto cross = value.find(L'x');
+			if (cross != value.npos) {
+				auto vertical = value.substr(cross + 1);
+				vertical = vertical.substr(0, vertical.find(L' '));
+				conf += L"window_padding_width " + vertical + L" " + value.substr(0, cross) + L"\n";
+			}
+		} else if (section == L"main" && key == L"letter-spacing") conf += L"modify_font cell_width " + value + L"px\n";
+		else if (section == L"scrollback" && key == L"lines") conf += L"scrollback_lines " + value + L"\n";
+		else if (section == L"cursor" && key == L"style") conf += L"cursor_shape " + value + L"\n";
+		else if (section == L"cursor" && key == L"beam-thickness") conf += L"cursor_beam_thickness " + value + L"\n";
+		else if (section == L"cursor" && key == L"blink") conf += std::wstring(L"cursor_blink_interval ") + (value == L"yes" ? L"-1" : L"0") + L"\n";
+		else if ((section == L"colors" || section == L"colors-dark") && key == L"alpha") conf += L"background_opacity " + value + L"\n";
+		else if ((section == L"colors" || section == L"colors-dark") && key.size() <= 8
+		         && (key == L"foreground" || key == L"background" || key.starts_with(L"regular") || key.starts_with(L"bright"))) {
+			// Colours without the leading '#'; regularN and brightN are the 16 terminal colours.
+			auto name = key;
+			if (key.starts_with(L"regular")) name = L"color" + key.substr(7);
+			else if (key.starts_with(L"bright")) name = L"color" + std::to_wstring(8 + _wtoi(key.substr(6).c_str()));
+			conf += name + L" #" + value + L"\n";
+		}
+	}
+	return conf;
+}
+
+// foot is Wayland only. With kitty installed it opens in kitty with the dot's foot.ini translated, so the
+// dot's terminal looks as it does on Linux.
+bool footInKitty(const std::wstring& kitty, int argc, wchar_t** argv) {
+	std::wstring footIni;
+	std::wstring kittyArguments;
+	std::vector<std::wstring> command;
+	for (int i = 1; i < argc; i++) {
+		const std::wstring argument = argv[i];
+		const auto next = [&]() { return i + 1 < argc ? std::wstring(argv[++i]) : std::wstring(); };
+		if (argument == L"-c" || argument == L"--config") footIni = windowsPath(next());
+		else if (argument.starts_with(L"--config=")) footIni = windowsPath(argument.substr(9));
+		else if (argument == L"-T" || argument == L"--title") kittyArguments += L" --title " + quoted(next());
+		else if (argument.starts_with(L"--title=")) kittyArguments += L" --title " + quoted(argument.substr(8));
+		else if (argument == L"-a" || argument == L"--app-id") kittyArguments += L" --class " + quoted(next());
+		else if (argument.starts_with(L"--app-id=")) kittyArguments += L" --class " + quoted(argument.substr(9));
+		else if (argument == L"-D" || argument == L"--working-directory") kittyArguments += L" --directory " + quoted(windowsPath(next()));
+		else if (argument.starts_with(L"--working-directory=")) kittyArguments += L" --directory " + quoted(windowsPath(argument.substr(20)));
+		else if (argument == L"-o" || argument == L"--override" || argument == L"-w" || argument == L"--window-size-pixels"
+		         || argument == L"-W" || argument == L"--window-size-chars" || argument == L"-L" || argument == L"--log-level"
+		         || argument == L"-l" || argument == L"--log-colorize" || argument == L"-s" || argument == L"--server")
+			next();
+		else if (argument == L"-e" || argument == L"--") {
+			command.assign(argv + i + 1, argv + argc);
+			break;
+		} else if (!argument.starts_with(L'-')) {
+			command.assign(argv + i, argv + argc);
+			break;
+		}
+	}
+	if (footIni.empty()) {
+		if (const auto config = windowsForm(environment(L"XDG_CONFIG_HOME")); !config.empty()) footIni = config + L"\\foot\\foot.ini";
+		if (footIni.empty() || GetFileAttributesW(footIni.c_str()) == INVALID_FILE_ATTRIBUTES) {
+			const auto home = windowsForm(environment(L"HOME"));
+			footIni = home.empty() ? std::wstring() : home + L"\\.config\\foot\\foot.ini";
+		}
+	}
+	std::wstring conf;
+	if (!footIni.empty() && GetFileAttributesW(footIni.c_str()) != INVALID_FILE_ATTRIBUTES) {
+		auto cache = windowsForm(environment(L"XDG_CACHE_HOME"));
+		if (cache.empty()) cache = environment(L"TEMP");
+		CreateDirectoryW((cache + L"\\riceport").c_str(), nullptr);
+		conf = cache + L"\\riceport\\foot-in-kitty.conf";
+		const auto text = utf8(kittyFromFoot(footIni));
+		auto* handle = CreateFileW(conf.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
+		DWORD written = 0;
+		const auto ok = handle != INVALID_HANDLE_VALUE
+		                && WriteFile(handle, text.data(), static_cast<DWORD>(text.size()), &written, nullptr);
+		if (handle != INVALID_HANDLE_VALUE) CloseHandle(handle);
+		if (!ok) conf.clear();
+	}
+	std::wstring parameters = conf.empty() ? std::wstring() : L"--config " + quoted(conf);
+	parameters += kittyArguments;
+	for (const auto& part: command) parameters += L" " + quoted(part);
+	return open(kitty, trim(parameters));
+}
+
 bool passThrough(const std::wstring& program, int argc, wchar_t** argv) {
 	std::wstring parameters;
 	for (int i = 1; i < argc; i++) {
@@ -322,6 +483,9 @@ int wmain(int argc, wchar_t** argv) {
 		const auto program = chromiumProgram(name);
 		if (!program.empty() && running(program)) passThrough(program, argc, argv);
 		return 0;
+	}
+	if (name == L"foot") {
+		if (const auto kitty = realProgram(L"kitty"); !kitty.empty() && footInKitty(kitty, argc, argv)) return 0;
 	}
 	const auto targets = operands(argc, argv);
 	auto launched = false;

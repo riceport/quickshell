@@ -136,6 +136,19 @@ foreach(alias IN LISTS RICEPORT_APP_ALIASES)
 	)
 endforeach()
 
+# Windows builds of Linux tools that look for their files in the Windows profile; see home_bridge.cpp.
+set(RICEPORT_HOME_BRIDGES starship fastfetch)
+add_executable(riceport-home-bridge home_bridge.cpp)
+set_target_properties(riceport-home-bridge PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/app-aliases")
+target_compile_features(riceport-home-bridge PRIVATE cxx_std_20)
+target_compile_definitions(riceport-home-bridge PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_link_libraries(riceport-home-bridge PRIVATE ole32 shell32 shlwapi)
+foreach(bridge IN LISTS RICEPORT_HOME_BRIDGES)
+	add_custom_command(TARGET riceport-home-bridge POST_BUILD
+		COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:riceport-home-bridge>" "${CMAKE_BINARY_DIR}/app-aliases/${bridge}.exe"
+	)
+endforeach()
+
 configure_file(matugen "${CMAKE_BINARY_DIR}/matugen" @ONLY NEWLINE_STYLE UNIX)
 configure_file(gsettings "${CMAKE_BINARY_DIR}/gsettings" @ONLY NEWLINE_STYLE UNIX)
 configure_file(riceport-dot-components "${CMAKE_BINARY_DIR}/riceport-dot-components" @ONLY NEWLINE_STYLE UNIX)
